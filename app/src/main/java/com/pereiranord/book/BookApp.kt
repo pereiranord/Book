@@ -46,7 +46,10 @@ class BookApp : Application(), ImageLoaderFactory {
 
         imageLoader = BookImageLoader.create(this)
         // Ao trancar: limpa imagens descriptografadas da memória.
-        Session.addLockListener { imageLoader.memoryCache?.clear() }
+        Session.addLockListener {
+            imageLoader.memoryCache?.clear()
+            com.pereiranord.book.core.media.ImportManager.dismiss()
+        }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = Session.onAppForeground()

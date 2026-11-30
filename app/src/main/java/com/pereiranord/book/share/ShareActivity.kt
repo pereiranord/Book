@@ -160,13 +160,14 @@ private fun ShareRoot(vm: ShareViewModel, finish: () -> Unit) {
                     if (vm.gate.mayReadContent) sources = withContext(Dispatchers.IO) { vm.uris.map { ImportJob.describe(context, it) } }
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BookLogo(96) }
+                val index by vault.index.collectAsState()
                 val src = sources
                 if (src == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else {
                     ImportModeDialog(
                         count = src.size,
-                        albums = vault.index.value.albums,
+                        albums = index.albums,
                         allowMove = src.all { OriginalDeleter.isMediaStore(it.uri) },
                         moveUnavailableReason = "O app de origem não permite que o Book apague o original. Apague manualmente depois, se quiser.",
                         onDismiss = { discard() },

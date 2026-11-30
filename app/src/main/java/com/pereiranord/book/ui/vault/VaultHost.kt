@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,8 +89,8 @@ fun VaultHost(vault: Vault) {
             ImportProgressCard(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
 
+        val index by vault.index.collectAsState()
         pending?.let { p ->
-            val index = vault.index.value
             val allMovable = p.sources.all { OriginalDeleter.canDelete(it.uri) }
             ImportModeDialog(
                 count = p.sources.size,

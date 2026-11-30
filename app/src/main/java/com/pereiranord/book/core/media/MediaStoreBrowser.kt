@@ -88,7 +88,7 @@ object MediaStoreBrowser {
                     )
                 }
             }
-        }
+        }.onFailure { android.util.Log.w("Book", "Falha ao ler galeria", it) }
         return out
     }
 }

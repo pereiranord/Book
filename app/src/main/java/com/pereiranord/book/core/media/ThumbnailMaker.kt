@@ -117,7 +117,7 @@ object ThumbnailMaker {
     }
 
     /** Com ACCESS_MEDIA_LOCATION, lê o arquivo original (com GPS) em vez da versão sem localização. */
-    private fun originalUri(context: Context, uri: Uri): Uri {
+    fun originalUri(context: Context, uri: Uri): Uri {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || uri.authority != MediaStore.AUTHORITY) return uri
         val granted = context.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED

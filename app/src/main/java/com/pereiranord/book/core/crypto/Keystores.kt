@@ -4,7 +4,6 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -52,9 +51,9 @@ class AndroidDeviceWrapper(private val alias: String = "book.device.v1") : Devic
                 generateKey()
             }
         } catch (e: Exception) {
-            if (strongBox && (e is StrongBoxUnavailableException || e.cause is StrongBoxUnavailableException || e is java.security.ProviderException)) {
-                generate(strongBox = false)
-            } else throw e
+            // Sem StrongBox neste aparelho (ou falha nele): usa o TEE normal.
+            // Não referenciamos StrongBoxUnavailableException diretamente (só existe no Android 9+).
+            if (strongBox) generate(strongBox = false) else throw e
         }
     }
 

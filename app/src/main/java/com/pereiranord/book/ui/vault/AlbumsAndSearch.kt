@@ -178,7 +178,7 @@ fun SearchScreen(nav: NavHostController) {
                     columns = settings.gridColumns, onColumnsChange = { c -> app.settings.update { it.copy(gridColumns = c) } },
                     selected = emptySet(), onSelectedChange = {},
                     onOpen = { item ->
-                        if (isViewable(item)) nav.navigate(Routes.viewer(if (kind != null) Filters.kind(kind!!) else filter, item.id))
+                        if (isViewable(item)) nav.navigate(Routes.viewer(if (query.isBlank() && kind != null) Filters.kind(kind!!) else filter, item.id))
                         else nav.navigate(Routes.items(Filters.kind(item.kind)))
                     },
                     groupByDate = false, listView = true,
