@@ -2,56 +2,88 @@ name: Release
 
 # Publica uma versão no GitHub Releases. É daqui que o botão
 # "Procurar atualização" do app baixa o APK (com o SHA-256 ao lado).
+#
+# Publica sozinho quando a "main" recebe um versionName novo
+# (se a versão já foi publicada, não faz nada). Também roda por tag v* ou manualmente.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag da versão (ex.: v0.3.0) — precisa bater com versionName"
+        description: "Tag da versão (ex.: v0.3.1) — precisa bater com versionName"
         required: true
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Definir versão
+        id: ver
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if [ -n "$INPUT_TAG" ]; then TAG="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then TAG="$GITHUB_REF_NAME"
+          else TAG="v$VN"; fi
+          if [ "v$VN" != "$TAG" ]; then
+            echo "::error::A tag $TAG não bate com versionName v$VN"
+            exit 1
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "A versão $TAG já está publicada; nada a fazer."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-java@v4
+        if: steps.ver.outputs.skip == 'false'
         with:
           distribution: temurin
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.ver.outputs.skip == 'false'
 
       - name: Conferir segredos de assinatura
+        if: steps.ver.outputs.skip == 'false'
         env:
           KS: ${{ secrets.BOOK_KEYSTORE_BASE64 }}
+          SP: ${{ secrets.BOOK_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.BOOK_KEY_ALIAS }}
+          KP: ${{ secrets.BOOK_KEY_PASSWORD }}
         run: |
-          if [ -z "$KS" ]; then
-            echo "::error::Configure os secrets BOOK_KEYSTORE_BASE64, BOOK_KEYSTORE_PASSWORD, BOOK_KEY_ALIAS e BOOK_KEY_PASSWORD (veja o README)."
-            exit 1
-          fi
-
-      - name: Conferir versão x tag
-        run: |
-          VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          if [ "v$VN" != "$TAG" ]; then
-            echo "::error::A tag $TAG não bate com versionName v$VN"
-            exit 1
-          fi
+          for v in KS SP KA KP; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Falta configurar um dos secrets BOOK_KEYSTORE_BASE64, BOOK_KEYSTORE_PASSWORD, BOOK_KEY_ALIAS, BOOK_KEY_PASSWORD (veja o README)."
+              exit 1
+            fi
+          done
 
       - name: Restaurar keystore
+        if: steps.ver.outputs.skip == 'false'
         env:
           KS: ${{ secrets.BOOK_KEYSTORE_BASE64 }}
-        run: echo "$KS" | base64 -d > "$RUNNER_TEMP/book-release.jks"
+        run: |
+          # Remove espaços e quebras de linha que possam ter vindo ao colar o secret.
+          printf '%s' "$KS" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/book-release.jks"
 
       - name: Testes e APK assinado
+        if: steps.ver.outputs.skip == 'false'
         env:
           BOOK_KEYSTORE_FILE: ${{ runner.temp }}/book-release.jks
           BOOK_KEYSTORE_PASSWORD: ${{ secrets.BOOK_KEYSTORE_PASSWORD }}
@@ -63,7 +95,21 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/book-release.jks"
 
+      - name: Conferir certificado de assinatura
+        if: steps.ver.outputs.skip == 'false'
+        run: |
+          # O APK precisa ser assinado com a MESMA chave de sempre, senão não atualiza o app instalado.
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          GOT=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -m1 "certificate SHA-256 digest" | awk '{print $NF}')
+          WANT=$(tr -d ' \r\n' < .github/signing-cert.sha256)
+          echo "Certificado: $GOT"
+          if [ "$GOT" != "$WANT" ]; then
+            echo "::error::O APK foi assinado com outra chave ($GOT). Esperado: $WANT. Confira o secret BOOK_KEYSTORE_BASE64."
+            exit 1
+          fi
+
       - name: Preparar APK e SHA-256
+        if: steps.ver.outputs.skip == 'false'
         run: |
           APK="Book-$TAG.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
@@ -71,6 +117,7 @@ jobs:
           echo "SHA=$(cut -d' ' -f1 "$APK.sha256")" >> "$GITHUB_ENV"
 
       - name: Publicar no GitHub Releases
+        if: steps.ver.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
