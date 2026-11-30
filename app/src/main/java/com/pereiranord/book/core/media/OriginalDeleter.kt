@@ -23,6 +23,25 @@ object OriginalDeleter {
     fun canDelete(context: Context, uri: Uri): Boolean =
         isMediaStore(uri) || runCatching { DocumentsContract.isDocumentUri(context, uri) }.getOrDefault(false)
 
+    /**
+     * Apaga já, sem pedir confirmação, quando o Android permite: arquivos do seletor (SAF) e,
+     * no Android 8–10, itens da galeria. No Android 11+ a galeria exige a confirmação do
+     * sistema, então esses ficam para o fim. Devolve true se apagou.
+     */
+    fun deleteNow(context: Context, uri: Uri): Boolean = runCatching {
+        if (isMediaStore(uri)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) false
+            else context.contentResolver.delete(uri, null, null) > 0
+        } else {
+            DocumentsContract.isDocumentUri(context, uri) && DocumentsContract.deleteDocument(context.contentResolver, uri)
+        }
+    }.getOrDefault(false) && !stillExists(context, uri)
+
+    /** Confere se o original sumiu mesmo (alguns provedores dizem que apagaram e não apagam). */
+    fun stillExists(context: Context, uri: Uri): Boolean = runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { it.moveToFirst() } ?: false
+    }.getOrDefault(false)
+
     fun prepare(context: Context, uris: List<Uri>): Plan {
         val resolver = context.contentResolver
         val media = uris.filter { isMediaStore(it) }

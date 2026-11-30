@@ -156,3 +156,30 @@ class DocParsersTest {
         assertFalse(files.keys.any { it.contains("..") })
     }
 }
+
+class ZipNamesTest {
+    @Test fun displayNameStripsFoldersAndTraversal() {
+        assertEquals("foto.jpg", com.pereiranord.book.core.media.ZipNames.displayName("viagem/2024/foto.jpg"))
+        assertEquals("evil.txt", com.pereiranord.book.core.media.ZipNames.displayName("../../evil.txt"))
+        assertEquals("x.txt", com.pereiranord.book.core.media.ZipNames.displayName("a\\b\\x.txt"))
+        assertEquals(null, com.pereiranord.book.core.media.ZipNames.displayName("pasta/"))
+        assertEquals(null, com.pereiranord.book.core.media.ZipNames.displayName(".."))
+        assertEquals("ab.txt", com.pereiranord.book.core.media.ZipNames.displayName("a\u0000b.txt"))
+    }
+
+    @Test fun junkEntries() {
+        val z = com.pereiranord.book.core.media.ZipNames
+        assertTrue(z.isJunk("__MACOSX/foto.jpg"))
+        assertTrue(z.isJunk("fotos/__MACOSX/._foto.jpg"))
+        assertTrue(z.isJunk("fotos/.DS_Store"))
+        assertTrue(z.isJunk("Thumbs.db"))
+        assertFalse(z.isJunk("fotos/foto.jpg"))
+    }
+
+    @Test fun albumAndMime() {
+        val z = com.pereiranord.book.core.media.ZipNames
+        assertEquals("Viagem 2024", z.albumName("Viagem 2024.ZIP"))
+        assertEquals("image/jpeg", z.mimeFor("A.JPG"))
+        assertEquals("application/pdf", z.mimeFor("x.pdf"))
+    }
+}

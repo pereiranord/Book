@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FolderZip
+import com.pereiranord.book.core.media.ZipExtractJob
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
@@ -476,6 +478,7 @@ fun ExportDialog(vault: Vault, items: List<VaultItem>, onDismiss: () -> Unit, on
 @Composable
 fun FileInfoSheet(vault: Vault, item: VaultItem, isTrash: Boolean, onDismiss: () -> Unit, onExport: () -> Unit, snackbar: SnackbarHostState) {
     val scope = rememberCoroutineScope()
+    val actions = LocalVaultActions.current
     var rename by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BookColors.SurfaceHigh) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
@@ -502,6 +505,9 @@ fun FileInfoSheet(vault: Vault, item: VaultItem, isTrash: Boolean, onDismiss: ()
             } else {
                 SheetAction(if (item.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (item.favorite) "Remover dos favoritos" else "Favoritar") {
                     scope.launch { VaultOps.setFavorite(vault, setOf(item.id), !item.favorite) }; onDismiss()
+                }
+                if (ZipExtractJob.looksLikeZip(item.name, item.mime)) {
+                    SheetAction(Icons.Outlined.FolderZip, "Extrair para o cofre") { onDismiss(); actions.extractVaultZip(item) }
                 }
                 SheetAction(Icons.Outlined.DriveFileRenameOutline, "Renomear") { rename = true }
                 SheetAction(Icons.Outlined.SaveAlt, "Exportar") { onExport() }

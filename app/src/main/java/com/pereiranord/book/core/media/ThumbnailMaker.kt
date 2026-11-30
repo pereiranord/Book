@@ -29,16 +29,20 @@ object ThumbnailMaker {
 
     fun forImage(context: Context, uri: Uri): MediaMeta {
         val resolver = context.contentResolver
+        return forImageStreams(open = { resolver.openInputStream(uri) }, openExif = { resolver.openInputStream(originalUri(context, uri)) })
+    }
+
+    /** Mesma lógica de [forImage], lendo de qualquer fonte (ex.: conteúdo já criptografado no cofre). */
+    fun forImageStreams(open: () -> java.io.InputStream?, openExif: () -> java.io.InputStream? = open): MediaMeta {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching { resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } }
+        runCatching { open()?.use { BitmapFactory.decodeStream(it, null, bounds) } }
         val w = bounds.outWidth; val h = bounds.outHeight
 
         var exifInfo: ExifInfo? = null
         var takenAt: Long? = null
         var rotation = 0
         runCatching {
-            val exifUri = originalUri(context, uri)
-            resolver.openInputStream(exifUri)?.use { s ->
+            openExif()?.use { s ->
                 val exif = ExifInterface(s)
                 rotation = exif.rotationDegrees
                 val latLng = exif.latLong
@@ -60,7 +64,7 @@ object ThumbnailMaker {
             var sample = 1
             while (w / (sample * 2) >= MAX && h / (sample * 2) >= MAX) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
+            val bmp = open()?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
             encode(rotate(scale(bmp), rotation))
         }.getOrNull()
 
@@ -74,10 +78,12 @@ object ThumbnailMaker {
         )
     }
 
-    fun forVideo(context: Context, uri: Uri): MediaMeta {
+    fun forVideo(context: Context, uri: Uri): MediaMeta = forVideoRetriever { it.setDataSource(context, uri) }
+
+    fun forVideoRetriever(setup: (MediaMetadataRetriever) -> Unit): MediaMeta {
         val r = MediaMetadataRetriever()
         return try {
-            r.setDataSource(context, uri)
+            setup(r)
             val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
@@ -102,10 +108,12 @@ object ThumbnailMaker {
         }
     }
 
-    fun forAudio(context: Context, uri: Uri): MediaMeta {
+    fun forAudio(context: Context, uri: Uri): MediaMeta = forAudioRetriever { it.setDataSource(context, uri) }
+
+    fun forAudioRetriever(setup: (MediaMetadataRetriever) -> Unit): MediaMeta {
         val r = MediaMetadataRetriever()
         return try {
-            r.setDataSource(context, uri)
+            setup(r)
             val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
             val art = r.embeddedPicture?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { encode(scale(it)) } }
             MediaMeta(thumb = art, durationMs = dur)

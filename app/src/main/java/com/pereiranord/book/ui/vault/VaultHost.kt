@@ -30,6 +30,9 @@ import com.pereiranord.book.core.media.ImportManager
 import com.pereiranord.book.core.media.ImportMode
 import com.pereiranord.book.core.media.ImportSource
 import com.pereiranord.book.core.media.OriginalDeleter
+import com.pereiranord.book.core.media.ZipNames
+import com.pereiranord.book.core.media.ZipSource
+import com.pereiranord.book.core.vault.VaultItem
 import com.pereiranord.book.core.session.Session
 import com.pereiranord.book.core.vault.Vault
 import com.pereiranord.book.core.vault.VaultOps
@@ -49,6 +52,10 @@ import kotlinx.coroutines.withContext
 class VaultActions(
     val openDocuments: (albumId: String?) -> Unit,
     val requestImport: (List<ImportSource>, albumId: String?) -> Unit,
+    /** Escolher um .zip do aparelho e extrair direto para o cofre. */
+    val openZip: () -> Unit,
+    /** Extrair um .zip que já está guardado no cofre. */
+    val extractVaultZip: (VaultItem) -> Unit,
 )
 
 val LocalVault = staticCompositionLocalOf<Vault> { error("Sem cofre") }
@@ -64,6 +71,17 @@ fun VaultHost(vault: Vault) {
     val nav = rememberNavController()
     var pending by remember { mutableStateOf<PendingImport?>(null) }
     var docAlbum by remember { mutableStateOf<String?>(null) }
+    var pendingZip by remember { mutableStateOf<ZipSource?>(null) }
+
+    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        Session.endExternal()
+        if (uri != null) {
+            scope.launch {
+                val src = withContext(Dispatchers.IO) { ImportJob.describe(context, uri, "application/zip") }
+                pendingZip = ZipSource.Device(uri, src.name, src.size)
+            }
+        }
+    }
 
     val docLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         Session.endExternal()
@@ -83,6 +101,11 @@ fun VaultHost(vault: Vault) {
                 docLauncher.launch(arrayOf("*/*"))
             },
             requestImport = { sources, album -> pending = PendingImport(sources, album) },
+            openZip = {
+                Session.beginExternal()
+                zipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "multipart/x-zip"))
+            },
+            extractVaultZip = { item -> pendingZip = ZipSource.InVault(item.id, item.name, item.size) },
         )
     }
 
@@ -108,6 +131,31 @@ fun VaultHost(vault: Vault) {
                         val albumId = choice.newAlbumName?.let { VaultOps.createAlbum(vault, it).id } ?: choice.albumId
                         ImportManager.start(context, app.appScope, vault, p.sources, choice.mode, albumId)
                         if (nav.currentDestination?.route == Routes.PICKER) nav.popBackStack()
+                    }
+                },
+            )
+        }
+
+        pendingZip?.let { z ->
+            val fromVault = z is ZipSource.InVault
+            ImportModeDialog(
+                count = 1,
+                albums = index.albums,
+                allowMove = fromVault || (z is ZipSource.Device && OriginalDeleter.canDelete(context, z.uri)),
+                moveUnavailableReason = "O app de origem não permite apagar o ZIP.",
+                title = "Extrair \"${z.name}\"",
+                copyTitle = "Manter o ZIP",
+                copyDesc = if (fromVault) "O .zip continua guardado no cofre." else "O .zip continua na pasta original.",
+                moveTitle = "Apagar o ZIP depois de extrair",
+                moveDesc = "Cada arquivo é extraído e criptografado direto no cofre; o .zip só é apagado quando TUDO estiver seguro.",
+                confirmText = "Extrair",
+                initialNewAlbumName = ZipNames.albumName(z.name),
+                onDismiss = { pendingZip = null },
+                onConfirm = { choice ->
+                    pendingZip = null
+                    scope.launch {
+                        val albumId = choice.newAlbumName?.let { VaultOps.createAlbum(vault, it).id } ?: choice.albumId
+                        ImportManager.startZip(context, app.appScope, vault, z, choice.mode, albumId)
                     }
                 },
             )
