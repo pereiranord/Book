@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.3.0, com as etapas 1, 2 e 3 do plano e o botão de atualização.**
+**Versão atual: 0.3.1, com as etapas 1, 2 e 3 do plano, extração de ZIP e o botão de atualização.**
 
 ## O que já funciona
 
@@ -57,6 +57,18 @@ criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
   - DOCX com títulos, listas, negrito/itálico e tabelas;
   - XLSX com abas.
 - **Player de áudio**: barra de progresso, ±10 s, anterior/próxima, velocidade de 0,5× a 2×, repetir e retomar de onde parou.
+
+### Extrair ZIP direto para o cofre (0.3.1)
+- Em **Adicionar → Extrair ZIP**, escolha um `.zip` em qualquer pasta do celular. Também funciona com um `.zip` que já está no cofre: abra o arquivo e toque em **Extrair para o cofre**.
+- Cada arquivo de dentro do ZIP é descompactado e criptografado direto no cofre. Nada é extraído em claro para o disco.
+- Aceita ZIP com senha (AES ou ZipCrypto). A senha é pedida na hora e não fica guardada.
+- Dá para pausar, retomar e cancelar. O que já foi extraído fica no cofre.
+- Os arquivos vão para um álbum com o nome do ZIP. Lixo de macOS/Windows (`__MACOSX`, `.DS_Store`, `Thumbs.db`) é ignorado.
+- A opção **"Apagar o ZIP depois de extrair"** só apaga o `.zip` quando TUDO estiver seguro no cofre.
+  - Um ZIP não permite remover arquivos de dentro dele um a um sem reescrevê-lo inteiro, o que gastaria mais espaço e tempo.
+  - Se a extração não terminar, o ZIP é mantido.
+- Ao **mover** arquivos comuns para o cofre, cada original é apagado assim que sua cópia criptografada fica pronta.
+  - Exceção: fotos e vídeos da galeria no Android 11+. O sistema exige uma confirmação única, que aparece no fim.
 
 ### Atualização
 Em Configurações → **Procurar atualização**. Veja a seção de releases abaixo.

@@ -21,8 +21,8 @@ android {
         applicationId = "com.pereiranord.book"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
 
         buildConfigField("String", "UPDATE_REPO", "\"pereiranord/Book\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -101,6 +101,9 @@ dependencies {
     implementation("com.google.crypto.tink:tink-android:1.15.0")
     implementation("com.lambdapioneer.argon2kt:argon2kt:1.6.0")
 
+    // ZIP (inclusive com senha AES/ZipCrypto), lido em fluxo
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+
     // Mídia
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
@@ -122,4 +125,5 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

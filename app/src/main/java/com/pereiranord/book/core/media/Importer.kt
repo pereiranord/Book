@@ -32,6 +32,22 @@ data class ImportSource(
 
 enum class ImportStatus { RUNNING, FINISHED, CANCELLED }
 
+/** Uma transferência para dentro do cofre (arquivos ou extração de ZIP), com o mesmo cartão de progresso. */
+interface TransferJob {
+    val id: String
+    val mode: ImportMode
+    val progress: StateFlow<ImportProgress>
+    /** Os originais (modo mover) já foram tratados; evita pedir para apagar duas vezes. */
+    var originalsHandled: Boolean
+    var originalsResult: String?
+    fun pause()
+    fun resume()
+    fun cancel()
+    /** Senha do ZIP (null = desistir). Só usado pela extração de ZIP. */
+    fun providePassword(password: CharArray?) {}
+    fun title(p: ImportProgress): String
+}
+
 data class ImportProgress(
     val total: Int,
     val done: Int = 0,
@@ -45,11 +61,21 @@ data class ImportProgress(
     /** Originais que já estão seguros no cofre (para apagar no modo "mover"). */
     val imported: List<ImportSource> = emptyList(),
     val errors: List<String> = emptyList(),
+    /** Originais já apagados durante a transferência (modo mover progressivo). */
+    val deletedAlready: Int = 0,
+    /** Total desconhecido (ZIP lido em fluxo): mostra só quantos já foram. */
+    val unknownTotal: Boolean = false,
+    /** ZIP protegido: aguardando a senha. */
+    val needsPassword: Boolean = false,
+    val wrongPassword: Boolean = false,
+    /** Por que o original foi mantido (ex.: extração incompleta). */
+    val keptOriginalReason: String? = null,
+    val errorMessage: String? = null,
 ) {
     val fraction: Float get() = if (bytesTotal > 0) (bytesDone.toFloat() / bytesTotal).coerceIn(0f, 1f) else if (total > 0) done.toFloat() / total else 0f
 }
 
-private class ImportCancelled : Exception()
+internal class ImportCancelled : Exception()
 
 /**
  * Copia arquivos para dentro do cofre, criptografando enquanto lê (nenhuma cópia em claro
@@ -60,18 +86,23 @@ class ImportJob(
     private val context: Context,
     private val vault: Vault,
     private val sources: List<ImportSource>,
-    val mode: ImportMode,
+    override val mode: ImportMode,
     private val albumId: String?,
-) {
-    val id: String = Rand.hex(6)
+) : TransferJob {
+    override val id: String = Rand.hex(6)
 
-    /** Os originais (modo mover) já foram tratados; evita pedir para apagar duas vezes. */
-    @Volatile var originalsHandled = false
-    @Volatile var originalsResult: String? = null
+    @Volatile override var originalsHandled = false
+    @Volatile override var originalsResult: String? = null
     private val _progress = MutableStateFlow(
         ImportProgress(total = sources.size, bytesTotal = sources.sumOf { it.size.coerceAtLeast(0) }, mode = mode),
     )
-    val progress: StateFlow<ImportProgress> = _progress.asStateFlow()
+    override val progress: StateFlow<ImportProgress> = _progress.asStateFlow()
+
+    override fun title(p: ImportProgress): String = when (p.status) {
+        ImportStatus.RUNNING -> if (mode == ImportMode.MOVE) "Movendo para o cofre…" else "Copiando para o cofre…"
+        ImportStatus.FINISHED -> "${p.done} ${if (p.done == 1) "arquivo guardado" else "arquivos guardados"} com segurança"
+        ImportStatus.CANCELLED -> "Transferência cancelada · ${p.done} guardado(s)"
+    }
     private val paused = MutableStateFlow(false)
     @Volatile private var cancelled = false
     private var job: Job? = null
@@ -80,9 +111,9 @@ class ImportJob(
         job = scope.launch(Dispatchers.IO) { run() }
     }
 
-    fun pause() { paused.value = true; _progress.update { it.copy(paused = true) } }
-    fun resume() { paused.value = false; _progress.update { it.copy(paused = false) } }
-    fun cancel() { cancelled = true; paused.value = false }
+    override fun pause() { paused.value = true; _progress.update { it.copy(paused = true) } }
+    override fun resume() { paused.value = false; _progress.update { it.copy(paused = false) } }
+    override fun cancel() { cancelled = true; paused.value = false }
 
     private suspend fun checkpoint() {
         if (cancelled) throw ImportCancelled()
@@ -153,7 +184,16 @@ class ImportJob(
                     )
                     vault.update { it.copy(items = it.items + item) }
                     bytesDone += src.size.coerceAtLeast(copied)
-                    _progress.update { it.copy(done = it.done + 1, bytesDone = bytesDone, imported = it.imported + src) }
+                    // Modo mover: assim que o arquivo está seguro no cofre, apaga o original
+                    // (quando o Android permite sem confirmação). O resto é apagado no fim.
+                    val deletedNow = mode == ImportMode.MOVE && OriginalDeleter.deleteNow(context, src.uri)
+                    _progress.update {
+                        it.copy(
+                            done = it.done + 1, bytesDone = bytesDone,
+                            imported = if (deletedNow) it.imported else it.imported + src,
+                            deletedAlready = it.deletedAlready + if (deletedNow) 1 else 0,
+                        )
+                    }
                 } catch (e: ImportCancelled) {
                     vault.discardBlob(itemId)
                     throw e
@@ -197,12 +237,22 @@ class ImportJob(
 
 /** Uma importação por vez, visível em todas as telas do cofre. */
 object ImportManager {
-    private val _current = MutableStateFlow<ImportJob?>(null)
-    val current: StateFlow<ImportJob?> = _current.asStateFlow()
+    private val _current = MutableStateFlow<TransferJob?>(null)
+    val current: StateFlow<TransferJob?> = _current.asStateFlow()
+
+    private fun busy() = _current.value?.progress?.value?.status == ImportStatus.RUNNING
+
+    fun startZip(context: Context, scope: CoroutineScope, vault: Vault, source: ZipSource, mode: ImportMode, albumId: String?): ZipExtractJob? {
+        if (busy()) return null
+        if (!VaultRegistry.retain(vault)) return null
+        val job = ZipExtractJob(context.applicationContext, vault, source, mode, albumId)
+        _current.value = job
+        job.start(scope)
+        return job
+    }
 
     fun start(context: Context, scope: CoroutineScope, vault: Vault, sources: List<ImportSource>, mode: ImportMode, albumId: String?): ImportJob? {
-        val running = _current.value
-        if (running != null && running.progress.value.status == ImportStatus.RUNNING) return null
+        if (busy()) return null
         if (sources.isEmpty()) return null
         // A importação mantém sua própria referência ao cofre: se a tela trancar no meio,
         // ela termina com segurança e depois as chaves são zeradas.

@@ -49,7 +49,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.pereiranord.book.core.media.ImportJob
+import com.pereiranord.book.core.media.TransferJob
+import com.pereiranord.book.core.media.ZipExtractJob
 import com.pereiranord.book.core.media.ImportManager
 import com.pereiranord.book.core.media.ImportMode
 import com.pereiranord.book.core.media.ImportProgress
@@ -78,25 +79,32 @@ fun ImportModeDialog(
     onConfirm: (ImportChoice) -> Unit,
     onDismiss: () -> Unit,
     presetAlbumId: String? = null,
+    title: String? = null,
+    copyTitle: String = "Copiar para o cofre",
+    copyDesc: String = "O original continua onde está.",
+    moveTitle: String = "Mover para o cofre",
+    moveDesc: String = "Cada original é apagado assim que sua cópia criptografada fica pronta.",
+    confirmText: String = "Guardar",
+    initialNewAlbumName: String? = null,
 ) {
     var mode by remember { mutableStateOf<ImportMode?>(null) }
     var albumId by remember { mutableStateOf(presetAlbumId) }
-    var creating by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(initialNewAlbumName != null) }
+    var newName by remember { mutableStateOf(initialNewAlbumName.orEmpty()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = BookColors.SurfaceHigh,
-        title = { Text("Guardar $count ${if (count == 1) "arquivo" else "arquivos"}") },
+        title = { Text(title ?: "Guardar $count ${if (count == 1) "arquivo" else "arquivos"}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("O que fazer com o original?", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(8.dp))
-                ModeOption(Icons.Outlined.ContentCopy, "Copiar para o cofre", "O original continua onde está.", mode == ImportMode.COPY, true) { mode = ImportMode.COPY }
+                ModeOption(Icons.Outlined.ContentCopy, copyTitle, copyDesc, mode == ImportMode.COPY, true) { mode = ImportMode.COPY }
                 Spacer(Modifier.height(8.dp))
                 ModeOption(
-                    Icons.AutoMirrored.Outlined.DriveFileMove, "Mover para o cofre",
-                    if (allowMove) "O original é apagado depois que a cópia criptografada estiver pronta." else (moveUnavailableReason ?: "Indisponível"),
+                    Icons.AutoMirrored.Outlined.DriveFileMove, moveTitle,
+                    if (allowMove) moveDesc else (moveUnavailableReason ?: "Indisponível"),
                     mode == ImportMode.MOVE, allowMove,
                 ) { mode = ImportMode.MOVE }
                 Spacer(Modifier.height(16.dp))
@@ -116,7 +124,7 @@ fun ImportModeDialog(
             TextButton(
                 enabled = mode != null && (!creating || newName.isNotBlank()),
                 onClick = { onConfirm(ImportChoice(mode!!, if (creating) null else albumId, if (creating) newName else null)) },
-            ) { Text("Guardar") }
+            ) { Text(confirmText) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
@@ -160,7 +168,7 @@ fun ImportProgressCard(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ImportJobCard(job: ImportJob, modifier: Modifier = Modifier, onDismiss: () -> Unit) {
+fun ImportJobCard(job: TransferJob, modifier: Modifier = Modifier, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val p by job.progress.collectAsState()
@@ -179,7 +187,7 @@ fun ImportJobCard(job: ImportJob, modifier: Modifier = Modifier, onDismiss: () -
             job.originalsHandled = true
             val plan = withContext(Dispatchers.IO) { OriginalDeleter.prepare(context, p.imported.map { it.uri }) }
             val parts = mutableListOf<String>()
-            if (plan.deletedDirectly > 0) parts += "${plan.deletedDirectly} original(is) apagado(s)."
+            if (plan.deletedDirectly + p.deletedAlready > 0) parts += "${plan.deletedDirectly + p.deletedAlready} original(is) apagado(s)."
             if (plan.failed.isNotEmpty()) parts += "${plan.failed.size} original(is) não puderam ser apagados pelo Book; apague manualmente."
             deleteResult = parts.joinToString(" ").ifEmpty { null }
             job.originalsResult = deleteResult
@@ -200,12 +208,14 @@ fun ImportJobCard(job: ImportJob, modifier: Modifier = Modifier, onDismiss: () -
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(statusTitle(p), style = MaterialTheme.typography.titleSmall)
+                Text(job.title(p), style = MaterialTheme.typography.titleSmall)
                 val sub = when (p.status) {
                     ImportStatus.RUNNING -> if (p.paused) "Pausado · ${p.currentName}" else p.currentName
                     else -> listOfNotNull(
+                        p.errorMessage,
                         if (p.failed > 0) "${p.failed} falharam: ${p.errors.take(3).joinToString()}" else null,
-                        deleteResult,
+                        deleteResult ?: if (p.deletedAlready > 0 && p.imported.isEmpty()) (if (job is ZipExtractJob) "ZIP original apagado." else "${p.deletedAlready} original(is) apagado(s).") else null,
+                        p.keptOriginalReason,
                     ).joinToString(" ")
                 }
                 if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -223,8 +233,17 @@ fun ImportJobCard(job: ImportJob, modifier: Modifier = Modifier, onDismiss: () -
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth(), color = BookColors.Blue, trackColor = BookColors.Outline)
             Spacer(Modifier.height(4.dp))
-            Text("${p.done} de ${p.total} · ${Fmt.bytes(p.bytesDone)} de ${Fmt.bytes(p.bytesTotal)}", style = MaterialTheme.typography.labelSmall, color = BookColors.TextMuted)
+            Text(
+                if (p.unknownTotal) "${p.done} extraído(s) · ${Fmt.bytes(p.bytesDone)} de ${Fmt.bytes(p.bytesTotal)} lidos do ZIP"
+                else "${p.done} de ${p.total} · ${Fmt.bytes(p.bytesDone)} de ${Fmt.bytes(p.bytesTotal)}" +
+                    if (p.deletedAlready > 0) " · ${p.deletedAlready} original(is) já apagado(s)" else "",
+                style = MaterialTheme.typography.labelSmall, color = BookColors.TextMuted,
+            )
         }
+    }
+
+    if (p.status == ImportStatus.RUNNING && p.needsPassword) {
+        ZipPasswordDialog(wrong = p.wrongPassword, onSubmit = { job.providePassword(it) }, onCancel = { job.cancel() })
     }
 
     if (confirmCancel) {
@@ -241,9 +260,29 @@ fun ImportJobCard(job: ImportJob, modifier: Modifier = Modifier, onDismiss: () -
     }
 }
 
-private fun statusTitle(p: ImportProgress): String = when (p.status) {
-    ImportStatus.RUNNING -> if (p.mode == ImportMode.MOVE) "Movendo para o cofre…" else "Copiando para o cofre…"
-    ImportStatus.FINISHED -> "${p.done} ${if (p.done == 1) "arquivo guardado" else "arquivos guardados"} com segurança"
-    ImportStatus.CANCELLED -> "Transferência cancelada · ${p.done} guardado(s)"
+/** Senha do ZIP: campo oculto, teclado sem aprendizado; a senha não é guardada. */
+@Composable
+private fun ZipPasswordDialog(wrong: Boolean, onSubmit: (CharArray) -> Unit, onCancel: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {},
+        containerColor = BookColors.SurfaceHigh,
+        title = { Text("ZIP com senha") },
+        text = {
+            Column {
+                Text(if (wrong) "Senha incorreta. Tente de novo." else "Este ZIP é protegido. Digite a senha dele para extrair.",
+                    color = if (wrong) BookColors.Danger else BookColors.TextMuted)
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Senha do ZIP") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = text.isNotEmpty(), onClick = { onSubmit(text.toCharArray()); text = "" }) { Text("Extrair") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } },
+    )
 }
 

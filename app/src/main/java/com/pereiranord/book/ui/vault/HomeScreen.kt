@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
@@ -216,6 +217,9 @@ fun HomeScreen(nav: NavHostController) {
                 }
                 AddOption(Icons.Outlined.FolderOpen, "Arquivos", "Documentos, PDFs, áudios, qualquer arquivo") {
                     showAdd = false; actions.openDocuments(null)
+                }
+                AddOption(Icons.Outlined.FolderZip, "Extrair ZIP", "Extrai um .zip do celular direto para o cofre (aceita ZIP com senha)") {
+                    showAdd = false; actions.openZip()
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Dica: em qualquer app, use Compartilhar → Book.", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
