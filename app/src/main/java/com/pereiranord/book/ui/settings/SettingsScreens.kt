@@ -1,0 +1,438 @@
+package com.pereiranord.book.ui.settings
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoDelete
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockClock
+import androidx.compose.material.icons.outlined.Password
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import com.pereiranord.book.BookApp
+import com.pereiranord.book.BuildConfig
+import com.pereiranord.book.core.session.Session
+import com.pereiranord.book.core.settings.AppSettings
+import com.pereiranord.book.core.update.UpdateManager
+import com.pereiranord.book.core.update.UpdateState
+import com.pereiranord.book.ui.Biometrics
+import com.pereiranord.book.ui.components.CardShape
+import com.pereiranord.book.ui.components.ConfirmDialog
+import com.pereiranord.book.ui.components.InfoBanner
+import com.pereiranord.book.ui.components.findActivity
+import com.pereiranord.book.ui.components.lockTypeLabel
+import com.pereiranord.book.ui.lock.CredentialSetupFlow
+import com.pereiranord.book.ui.lock.RecoveryCodeDisplay
+import com.pereiranord.book.ui.lock.UnlockPanel
+import com.pereiranord.book.ui.theme.BookColors
+import com.pereiranord.book.ui.vault.LocalVault
+import com.pereiranord.book.ui.vault.Routes
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsPage(title: String, nav: NavHostController, content: @Composable () -> Unit) {
+    Scaffold(
+        containerColor = BookColors.Background,
+        topBar = {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = BookColors.Background),
+            )
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 48.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Text(title, style = MaterialTheme.typography.titleSmall, color = BookColors.BlueSoft, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp, start = 4.dp))
+    Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape)) { content() }
+}
+
+@Composable
+private fun SettingRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = BookColors.BlueSoft)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+        }
+        if (trailing != null) trailing()
+    }
+}
+
+@Composable
+private fun <T> ChoiceDialog(title: String, options: List<T>, current: T, label: (T) -> String, onPick: (T) -> Unit, onDismiss: () -> Unit, note: String? = null) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BookColors.SurfaceHigh,
+        title = { Text(title) },
+        text = {
+            Column {
+                if (note != null) { Text(note, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted); Spacer(Modifier.height(8.dp)) }
+                options.forEach { o ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(o); onDismiss() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = o == current, onClick = { onPick(o); onDismiss() })
+                        Text(label(o))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
+    )
+}
+
+@Composable
+fun SettingsScreen(nav: NavHostController) {
+    val app = BookApp.instance
+    val vault = LocalVault.current
+    val context = LocalContext.current
+    val s by app.settings.state.collectAsState()
+    var bioOn by remember { mutableStateOf(app.auth.biometricEnabled()) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var bioMsg by remember { mutableStateOf<String?>(null) }
+    val bioAvailable = remember { Biometrics.available(context) }
+
+    SettingsPage("Configurações", nav) {
+        Section("Segurança") {
+            SettingRow(Icons.Outlined.Password, "Alterar ${lockTypeLabel(app.auth.lockType()).lowercase()}", "Trocar o PIN/padrão/senha ou o tipo de bloqueio",
+                onClick = { nav.navigate(Routes.CHANGE_CREDENTIAL) })
+            SettingRow(
+                Icons.Outlined.Fingerprint, "Biometria",
+                if (!bioAvailable) "Indisponível neste aparelho" else "Reabre o Book dentro da janela da senha",
+                trailing = {
+                    Switch(checked = bioOn, enabled = bioAvailable, onCheckedChange = { on ->
+                        if (!on) { app.auth.disableBiometric(); bioOn = false }
+                        else {
+                            val activity = context.findActivity() ?: return@Switch
+                            val cipher = runCatching { app.auth.biometricEnrollCipher() }.getOrNull() ?: run { bioMsg = "Não foi possível criar a chave"; return@Switch }
+                            Biometrics.prompt(activity, "Ativar biometria", "Confirme sua biometria", cipher,
+                                onSuccess = { c -> bioOn = app.auth.completeBiometricEnroll(c, vault); if (!bioOn) bioMsg = "Falhou" },
+                                onFail = { e -> bioMsg = e })
+                        }
+                    })
+                },
+            )
+            SettingRow(Icons.Outlined.LockClock, "Exigir senha a cada", AppSettings.sessionLabel(s.sessionMinutes) + " · depois disso volta para a tela de bloqueio",
+                onClick = { dialog = "session" })
+            SettingRow(Icons.Outlined.Timer, "Trancar ao sair do app", AppSettings.autoLockLabel(s.autoLockSeconds), onClick = { dialog = "autolock" })
+            SettingRow(
+                Icons.Outlined.LocalFireDepartment, "Autodestruição",
+                if (s.selfDestructEnabled) "Ativa: apaga tudo após ${s.selfDestructThreshold} tentativas erradas" else "Desativada",
+                onClick = { dialog = "destruct" },
+            )
+            SettingRow(Icons.Outlined.Key, "Novo código de recuperação", "Gera outro código; o antigo deixa de funcionar", onClick = { nav.navigate(Routes.NEW_RECOVERY) })
+        }
+        bioMsg?.let { Spacer(Modifier.height(8.dp)); InfoBanner(it, warning = true) }
+
+        Section("Lixeira") {
+            SettingRow(Icons.Outlined.AutoDelete, "Esvaziar automaticamente", AppSettings.trashLabel(s.trashDays), onClick = { dialog = "trash" })
+        }
+        Section("Atualizações") {
+            SettingRow(Icons.Outlined.SystemUpdate, "Procurar atualização", "Versão instalada: ${UpdateManager.currentVersion}", onClick = { nav.navigate(Routes.UPDATE) })
+        }
+        Section("Sobre") {
+            SettingRow(Icons.Outlined.Security, "Como o Book protege seus dados", "Criptografia usada e limitações", onClick = { nav.navigate(Routes.SECURITY_INFO) })
+            SettingRow(Icons.Outlined.Info, "Book ${BuildConfig.VERSION_NAME}", "100% offline · nenhum dado sai do aparelho")
+        }
+    }
+
+    when (dialog) {
+        "session" -> ChoiceDialog(
+            "Exigir senha a cada", AppSettings.SESSION_OPTIONS, s.sessionMinutes, AppSettings::sessionLabel,
+            onPick = { m -> app.settings.update { it.copy(sessionMinutes = m) }; Session.refreshDeadline() },
+            onDismiss = { dialog = null },
+            note = "Quando o tempo acaba, o Book volta na hora para a tela de bloqueio e pede a senha (a biometria só vale dentro desse tempo).",
+        )
+        "autolock" -> ChoiceDialog(
+            "Trancar ao sair do app", AppSettings.AUTOLOCK_OPTIONS, s.autoLockSeconds, AppSettings::autoLockLabel,
+            onPick = { v -> app.settings.update { it.copy(autoLockSeconds = v) } }, onDismiss = { dialog = null },
+        )
+        "trash" -> ChoiceDialog(
+            "Esvaziar lixeira após", AppSettings.TRASH_OPTIONS, s.trashDays, AppSettings::trashLabel,
+            onPick = { v -> app.settings.update { it.copy(trashDays = v) } }, onDismiss = { dialog = null },
+        )
+        "destruct" -> SelfDestructDialog(s.selfDestructEnabled, s.selfDestructThreshold, onDismiss = { dialog = null }) { on, n ->
+            app.settings.update { it.copy(selfDestructEnabled = on, selfDestructThreshold = n) }
+        }
+    }
+}
+
+@Composable
+private fun SelfDestructDialog(enabled: Boolean, threshold: Int, onDismiss: () -> Unit, onSave: (Boolean, Int) -> Unit) {
+    var on by remember { mutableStateOf(enabled) }
+    var n by remember { mutableStateOf(threshold) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BookColors.SurfaceHigh,
+        title = { Text("Autodestruição em cadeia") },
+        text = {
+            Column {
+                Text("Depois de X tentativas erradas seguidas:\n1. as chaves são destruídas na hora (tudo vira dado ilegível);\n2. em seguida os arquivos são apagados, do mais rápido ao mais demorado.\n\nNão há como desfazer.", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ativar", Modifier.weight(1f)); Switch(checked = on, onCheckedChange = { on = it })
+                }
+                if (on) {
+                    Text("Apagar após:", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    AppSettings.SELF_DESTRUCT_OPTIONS.forEach { v ->
+                        Row(Modifier.fillMaxWidth().clickable { n = v }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = n == v, onClick = { n = v }); Text("$v tentativas erradas")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(on, n); onDismiss() }) { Text("Salvar", color = if (on) BookColors.Danger else BookColors.Blue) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+/** Pede o acesso atual antes de ações sensíveis (trocar senha, novo código). */
+@Composable
+private fun ConfirmIdentity(title: String, onVerified: () -> Unit) {
+    val vault = LocalVault.current
+    var wrongVault by remember { mutableStateOf(false) }
+    UnlockPanel(
+        title = title,
+        subtitle = if (wrongVault) "Esse acesso não pertence a este cofre" else "Digite seu acesso atual para continuar",
+        autoBiometric = false,
+        onSuccess = { payload, _ -> if (vault.matchesMasterKey(payload.mk)) onVerified() else wrongVault = true },
+        onWiped = {},
+    )
+}
+
+@Composable
+fun ChangeCredentialScreen(nav: NavHostController) {
+    val app = BookApp.instance
+    val vault = LocalVault.current
+    val scope = rememberCoroutineScope()
+    var done by remember { mutableStateOf(false) }
+    var verified by remember { mutableStateOf(false) }
+    if (!verified) {
+        ConfirmIdentity("Confirme que é você") { verified = true }
+        return
+    }
+    if (done) {
+        SettingsPage("Acesso alterado", nav) {
+            Spacer(Modifier.height(24.dp))
+            InfoBanner("Pronto! Use o novo acesso na próxima vez. A biometria e o código de recuperação continuam valendo.")
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = { nav.popBackStack() }, modifier = Modifier.fillMaxWidth()) { Text("Voltar") }
+        }
+        return
+    }
+    CredentialSetupFlow(
+        title = "Novo acesso",
+        onDone = { type, secret ->
+            scope.launch {
+                app.auth.changeCredential(vault, type, secret)
+                Session.markPasswordEntered()
+                done = true
+            }
+        },
+        onCancel = { nav.popBackStack() },
+    )
+}
+
+@Composable
+fun NewRecoveryCodeScreen(nav: NavHostController) {
+    val app = BookApp.instance
+    val vault = LocalVault.current
+    var code by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf(true) }
+    var verified by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    if (!verified) {
+        ConfirmIdentity("Confirme que é você") { verified = true }
+        return
+    }
+    val c = code
+    if (c != null) {
+        RecoveryCodeDisplay(c, title = "Novo código de recuperação", onConfirmed = { app.settings.recoveryConfirmed = true; nav.popBackStack() })
+        return
+    }
+    if (confirm) {
+        ConfirmDialog(
+            "Gerar novo código?", "O código antigo deixará de funcionar imediatamente.", "Gerar",
+            onConfirm = { scope.launch { code = app.auth.regenerateRecovery(vault) } },
+            onDismiss = { confirm = false; if (code == null) nav.popBackStack() },
+        )
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (!confirm) CircularProgressIndicator() }
+}
+
+@Composable
+fun UpdateScreen(nav: NavHostController) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by UpdateManager.state.collectAsState()
+    LaunchedEffect(Unit) { UpdateManager.reset() }
+
+    SettingsPage("Atualização", nav) {
+        Spacer(Modifier.height(16.dp))
+        Text("Versão instalada: ${UpdateManager.currentVersion}", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "O Book só se conecta à internet quando você toca no botão abaixo, e apenas ao GitHub (repositório ${BuildConfig.UPDATE_REPO}). " +
+                "O APK baixado precisa ter o mesmo SHA-256 publicado e a mesma assinatura digital do app instalado; " +
+                "a instalação é feita pelo instalador oficial do Android. Nada do seu cofre é acessado nem enviado.",
+            style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted,
+        )
+        Spacer(Modifier.height(20.dp))
+        when (val s = state) {
+            UpdateState.Idle, is UpdateState.Error, is UpdateState.UpToDate -> {
+                if (s is UpdateState.UpToDate) InfoBanner("Você já tem a versão mais recente (${s.current}).")
+                if (s is UpdateState.Error) InfoBanner(s.message, warning = true)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { scope.launch { UpdateManager.check() } }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Outlined.SystemUpdate, null); Spacer(Modifier.width(8.dp)); Text("Procurar atualização")
+                }
+            }
+            UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)); Text("Consultando o GitHub…")
+            }
+            is UpdateState.Available -> {
+                InfoBanner("Nova versão disponível: ${s.version}")
+                if (s.notes.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(s.notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).padding(12.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("SHA-256 esperado: ${s.sha256.take(16)}…", style = MaterialTheme.typography.labelSmall, color = BookColors.TextMuted)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { scope.launch { UpdateManager.downloadAndInstall(context) } }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("Baixar e instalar")
+                }
+            }
+            is UpdateState.Downloading -> {
+                Text("Baixando ${s.version}…")
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(progress = { s.fraction }, modifier = Modifier.fillMaxWidth())
+            }
+            UpdateState.Verifying -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)); Text("Verificando SHA-256 e assinatura…")
+            }
+            UpdateState.Installing -> Text("Abrindo o instalador do Android… confirme a atualização.")
+            UpdateState.NeedsPermission -> {
+                InfoBanner("Permita que o Book instale atualizações (só ele, só deste repositório).", warning = true)
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                    }
+                    UpdateManager.reset()
+                }, modifier = Modifier.fillMaxWidth()) { Text("Abrir permissão") }
+            }
+        }
+    }
+}
+
+@Composable
+fun SecurityInfoScreen(nav: NavHostController) {
+    SettingsPage("Segurança do Book", nav) {
+        InfoBlock(
+            Icons.Outlined.Lock, "Arquivos: AES-256-GCM",
+            "Cada arquivo é criptografado em blocos de 256 KB com AES-256-GCM (Tink, do Google), com uma chave própria derivada por HKDF. " +
+                "Os blocos são autenticados: qualquer alteração ou corte no arquivo é detectado. Nomes, miniaturas, álbuns e datas também ficam criptografados.",
+        )
+        InfoBlock(
+            Icons.Outlined.Key, "Senha: Argon2id + chip de segurança",
+            "Sua senha/PIN/padrão passa pelo Argon2id (64 MB de memória, 4 iterações), que torna ataques de força bruta muito caros. " +
+                "A chave resultante só abre um bloco que, por sua vez, está trancado por uma chave do Android Keystore (TEE/StrongBox), " +
+                "que não pode ser extraída do aparelho. Copiar os arquivos para um PC não permite testar senhas.",
+        )
+        InfoBlock(
+            Icons.Outlined.Fingerprint, "Biometria e sessão",
+            "A biometria usa uma chave que só funciona com biometria forte e é invalidada se uma nova digital for cadastrada. " +
+                "A senha é exigida a cada 1 hora (configurável) e sempre depois de reiniciar o celular.",
+        )
+        InfoBlock(
+            Icons.Outlined.Security, "Isolamento",
+            "Os arquivos ficam na área privada do app. Print e gravação de tela são bloqueados, o app aparece em branco na tela de recentes, " +
+                "campos de texto usam teclado em modo incógnito e não há backup automático na nuvem. Compartilhar para o Book sempre exige senha.",
+        )
+        Text("Limitações (riscos que ainda existem)", style = MaterialTheme.typography.titleSmall, color = BookColors.Warning, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+        listOf(
+            "Celular com root ou vírus com acesso de acessibilidade pode capturar a tela ou o que você digita.",
+            "Com o cofre aberto, os dados descriptografados estão na memória RAM.",
+            "PIN curto ou padrão simples são mais fáceis de adivinhar ou de ver por cima do ombro.",
+            "Arquivos exportados saem da proteção do Book.",
+            "Ao \"mover\", o original apagado pode ser recuperável por perícia até ser sobrescrito.",
+            "Esquecendo senha e código de recuperação, não há como recuperar nada.",
+        ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp)) }
+    }
+}
+
+@Composable
+private fun InfoBlock(icon: ImageVector, title: String, text: String) {
+    Column(Modifier.padding(top = 12.dp).fillMaxWidth().background(BookColors.Surface, CardShape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = BookColors.BlueSoft); Spacer(Modifier.width(10.dp)); Text(title, style = MaterialTheme.typography.titleSmall)
+        }
+        Text(text, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+    }
+}

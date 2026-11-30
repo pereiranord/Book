@@ -1,0 +1,130 @@
+package com.pereiranord.book.ui.vault
+
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
+import com.pereiranord.book.core.media.VaultImage
+import com.pereiranord.book.core.settings.SortOrder
+import com.pereiranord.book.core.vault.ItemKind
+import com.pereiranord.book.core.vault.VaultIndex
+import com.pereiranord.book.core.vault.VaultItem
+import com.pereiranord.book.ui.theme.BookColors
+
+object Routes {
+    const val HOME = "home"
+    const val ITEMS = "items/{filter}"
+    const val ALBUMS = "albums"
+    const val VIEWER = "viewer/{filter}/{id}"
+    const val PICKER = "picker"
+    const val SEARCH = "search"
+    const val SETTINGS = "settings"
+    const val SECURITY_INFO = "security-info"
+    const val UPDATE = "update"
+    const val CHANGE_CREDENTIAL = "change-credential"
+    const val NEW_RECOVERY = "new-recovery"
+
+    fun items(filter: String) = "items/${Uri.encode(filter)}"
+    fun viewer(filter: String, id: String) = "viewer/${Uri.encode(filter)}/$id"
+}
+
+/** Filtros: "all", "kind-PHOTO", "media", "fav", "trash", "album-<id>", "none-album", "search-<texto>". */
+object Filters {
+    fun kind(k: ItemKind) = "kind-${k.name}"
+    fun album(id: String) = "album-$id"
+    fun search(q: String) = "search-$q"
+
+    fun title(filter: String, index: VaultIndex): String = when {
+        filter == "all" -> "Todos os arquivos"
+        filter == "media" -> "Fotos e vídeos"
+        filter == "fav" -> "Favoritos"
+        filter == "trash" -> "Lixeira"
+        filter.startsWith("kind-") -> kindTitle(ItemKind.valueOf(filter.removePrefix("kind-")))
+        filter.startsWith("album-") -> index.albums.firstOrNull { it.id == filter.removePrefix("album-") }?.name ?: "Álbum"
+        filter.startsWith("search-") -> "Busca"
+        else -> "Arquivos"
+    }
+
+    fun apply(index: VaultIndex, filter: String, sort: SortOrder, typeFilter: ItemKind? = null): List<VaultItem> {
+        val base = when {
+            filter == "trash" -> index.trash
+            filter == "all" -> index.live
+            filter == "media" -> index.live.filter { it.kind == ItemKind.PHOTO || it.kind == ItemKind.VIDEO }
+            filter == "fav" -> index.live.filter { it.favorite }
+            filter.startsWith("kind-") -> ItemKind.valueOf(filter.removePrefix("kind-")).let { k -> index.live.filter { it.kind == k } }
+            filter.startsWith("album-") -> filter.removePrefix("album-").let { a -> index.live.filter { it.albumId == a } }
+            filter.startsWith("search-") -> {
+                val q = filter.removePrefix("search-").trim().lowercase()
+                if (q.isEmpty()) index.live else index.live.filter { it.name.lowercase().contains(q) }
+            }
+            else -> index.live
+        }.let { list -> if (typeFilter != null) list.filter { it.kind == typeFilter } else list }
+        return sortItems(base, if (filter == "trash") SortOrder.DATE_DESC else sort, trash = filter == "trash")
+    }
+
+    fun sortItems(items: List<VaultItem>, sort: SortOrder, trash: Boolean = false): List<VaultItem> = when (sort) {
+        SortOrder.DATE_DESC -> if (trash) items.sortedByDescending { it.trashedAt } else items.sortedByDescending { it.sortDate }
+        SortOrder.DATE_ASC -> items.sortedBy { it.sortDate }
+        SortOrder.NAME -> items.sortedBy { it.name.lowercase() }
+        SortOrder.SIZE_DESC -> items.sortedByDescending { it.size }
+    }
+
+    fun kindTitle(k: ItemKind) = when (k) {
+        ItemKind.PHOTO -> "Fotos"
+        ItemKind.VIDEO -> "Vídeos"
+        ItemKind.AUDIO -> "Áudios"
+        ItemKind.DOCUMENT -> "Documentos"
+        ItemKind.OTHER -> "Outros arquivos"
+    }
+}
+
+fun kindColor(k: ItemKind): Color = when (k) {
+    ItemKind.PHOTO -> BookColors.KindPhoto
+    ItemKind.VIDEO -> BookColors.KindVideo
+    ItemKind.AUDIO -> BookColors.KindAudio
+    ItemKind.DOCUMENT -> BookColors.KindDoc
+    ItemKind.OTHER -> BookColors.KindOther
+}
+
+fun itemIcon(item: VaultItem): ImageVector = when (item.kind) {
+    ItemKind.PHOTO -> Icons.Outlined.Image
+    ItemKind.VIDEO -> Icons.Outlined.Movie
+    ItemKind.AUDIO -> Icons.Outlined.AudioFile
+    ItemKind.DOCUMENT -> if (item.mime == "application/pdf") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description
+    ItemKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
+}
+
+/** Miniatura descriptografada em memória; ícone quando não há miniatura. */
+@Composable
+fun ItemThumb(vaultId: String, item: VaultItem, modifier: Modifier = Modifier, iconSize: Int = 32) {
+    Box(modifier.background(BookColors.SurfaceHigh), contentAlignment = Alignment.Center) {
+        if (item.hasThumb) {
+            SubcomposeAsyncImage(
+                model = VaultImage(vaultId, item.id, thumb = true),
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                error = { Icon(itemIcon(item), null, tint = kindColor(item.kind), modifier = Modifier.size(iconSize.dp)) },
+            )
+        } else {
+            Icon(itemIcon(item), null, tint = kindColor(item.kind), modifier = Modifier.size(iconSize.dp))
+        }
+    }
+}
