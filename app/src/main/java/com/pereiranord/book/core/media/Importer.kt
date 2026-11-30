@@ -64,6 +64,10 @@ class ImportJob(
     private val albumId: String?,
 ) {
     val id: String = Rand.hex(6)
+
+    /** Os originais (modo mover) já foram tratados; evita pedir para apagar duas vezes. */
+    @Volatile var originalsHandled = false
+    @Volatile var originalsResult: String? = null
     private val _progress = MutableStateFlow(
         ImportProgress(total = sources.size, bytesTotal = sources.sumOf { it.size.coerceAtLeast(0) }, mode = mode),
     )
@@ -97,7 +101,12 @@ class ImportJob(
                 val itemId = Rand.hex(16)
                 var copied = 0L
                 try {
-                    val input = resolver.openInputStream(src.uri) ?: error("Não foi possível abrir")
+                    // Fotos/vídeos da galeria: lê o original completo (com GPS) quando a permissão foi dada,
+                    // para a cópia no cofre ser fiel; o GPS pode ser removido ao exportar.
+                    val kindGuess = ItemKind.fromMime(src.mime, src.name)
+                    val readUri = if (kindGuess == ItemKind.PHOTO || kindGuess == ItemKind.VIDEO) ThumbnailMaker.originalUri(context, src.uri) else src.uri
+                    val input = runCatching { resolver.openInputStream(readUri) }.getOrNull()
+                        ?: resolver.openInputStream(src.uri) ?: error("Não foi possível abrir")
                     input.use { ins ->
                         vault.openBlobWriter(itemId).use { out ->
                             var lastUpdate = 0L

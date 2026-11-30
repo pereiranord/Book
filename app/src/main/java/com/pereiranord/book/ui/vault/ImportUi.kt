@@ -165,23 +165,24 @@ fun ImportJobCard(job: ImportJob, modifier: Modifier = Modifier, onDismiss: () -
     val scope = rememberCoroutineScope()
     val p by job.progress.collectAsState()
     var confirmCancel by remember { mutableStateOf(false) }
-    var deleteResult by remember(job.id) { mutableStateOf<String?>(null) }
-    var deleteHandled by remember(job.id) { mutableStateOf(false) }
+    var deleteResult by remember(job.id) { mutableStateOf(job.originalsResult) }
 
     val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         Session.endExternal()
         deleteResult = if (r.resultCode == android.app.Activity.RESULT_OK) "Originais apagados da galeria." else "Os originais não foram apagados (você recusou)."
+        job.originalsResult = deleteResult
     }
 
     // Modo "mover": apaga os originais somente dos arquivos que já estão seguros no cofre.
     LaunchedEffect(p.status, job.id) {
-        if (p.status != ImportStatus.RUNNING && p.mode == ImportMode.MOVE && !deleteHandled && p.imported.isNotEmpty()) {
-            deleteHandled = true
+        if (p.status != ImportStatus.RUNNING && p.mode == ImportMode.MOVE && !job.originalsHandled && p.imported.isNotEmpty()) {
+            job.originalsHandled = true
             val plan = withContext(Dispatchers.IO) { OriginalDeleter.prepare(context, p.imported.map { it.uri }) }
             val parts = mutableListOf<String>()
             if (plan.deletedDirectly > 0) parts += "${plan.deletedDirectly} original(is) apagado(s)."
             if (plan.failed.isNotEmpty()) parts += "${plan.failed.size} original(is) não puderam ser apagados pelo Book; apague manualmente."
             deleteResult = parts.joinToString(" ").ifEmpty { null }
+            job.originalsResult = deleteResult
             plan.systemRequest?.let {
                 Session.beginExternal()
                 deleteLauncher.launch(IntentSenderRequest.Builder(it).build())

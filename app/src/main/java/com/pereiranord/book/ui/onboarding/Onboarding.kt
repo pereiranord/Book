@@ -84,6 +84,23 @@ fun OnboardingFlow(onFinished: () -> Unit) {
         if (vault != null && session is Session.State.Locked) onFinished()
     }
 
+    // Se uma autodestruição ainda está apagando arquivos, espera terminar antes de criar um cofre novo.
+    var wiping by remember { mutableStateOf(app.selfDestruct.isPending) }
+    LaunchedEffect(wiping) {
+        while (wiping) {
+            kotlinx.coroutines.delay(300)
+            wiping = app.selfDestruct.isPending
+        }
+    }
+    if (wiping) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = BookColors.Blue)
+            Spacer(Modifier.height(16.dp))
+            Text("Apagando dados…")
+        }
+        return
+    }
+
     when (val s = step) {
         Step.Welcome -> IntroPage(
             title = "Bem-vindo ao Book",

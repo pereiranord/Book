@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -201,37 +201,41 @@ private fun Modifier.dragSelect(
         return order().subList(minOf(i, j), maxOf(i, j) + 1).toSet()
     }
 
-    var initial: String? = null
-    var current: String? = null
-    detectDragGesturesAfterLongPress(
-        onDragStart = { offset ->
-            keyAt(offset)?.let { k ->
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                initial = k; current = k
-                if (k !in selected()) onSelected(selected() + k)
-            }
-        },
-        onDragCancel = { initial = null; autoScroll.floatValue = 0f },
-        onDragEnd = { initial = null; autoScroll.floatValue = 0f },
-        onDrag = { change, _ ->
-            val start = initial ?: return@detectDragGesturesAfterLongPress
-            val h = state.layoutInfo.viewportSize.height
-            val fromBottom = h - change.position.y
-            val fromTop = change.position.y
-            autoScroll.floatValue = when {
-                fromBottom < threshold -> threshold - fromBottom
-                fromTop < threshold -> -(threshold - fromTop)
-                else -> 0f
-            }
-            keyAt(change.position)?.let { k ->
-                val cur = current
-                if (cur != null && cur != k) {
-                    onSelected(selected() - range(start, cur) + range(start, k))
-                    current = k
+    // Depois do toque longo, os movimentos são capturados na passagem "Initial" (antes da rolagem
+    // da grade), para que arrastar selecione em vez de rolar.
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+        val start = keyAt(longPress.position) ?: return@awaitEachGesture
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (start !in selected()) onSelected(selected() + start)
+        longPress.consume()
+        var current = start
+        try {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed) { ch.consume(); break }
+                val h = state.layoutInfo.viewportSize.height
+                val fromBottom = h - ch.position.y
+                val fromTop = ch.position.y
+                autoScroll.floatValue = when {
+                    fromBottom < threshold -> threshold - fromBottom
+                    fromTop < threshold -> -(threshold - fromTop)
+                    else -> 0f
                 }
+                keyAt(ch.position)?.let { k ->
+                    if (k != current) {
+                        onSelected(selected() - range(start, current) + range(start, k))
+                        current = k
+                    }
+                }
+                ch.consume()
             }
-        },
-    )
+        } finally {
+            autoScroll.floatValue = 0f
+        }
+    }
 }
 
 /** Marcador de seleção no canto da miniatura. */

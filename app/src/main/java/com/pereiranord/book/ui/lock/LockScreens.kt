@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -35,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.withResumed
 import com.pereiranord.book.BookApp
 import com.pereiranord.book.R
 import com.pereiranord.book.core.session.LockReason
@@ -128,17 +130,24 @@ fun UnlockPanel(
             message = "Digite a senha (a biometria expirou)"
             return
         }
-        Biometrics.prompt(activity, "Abrir o Book", "Use sua biometria", cipher,
-            onSuccess = { c ->
-                val p = auth.completeBiometricUnlock(c)
-                if (p != null) onSuccess(p, false) else { bioAvailable = false; message = "Biometria inválida. Use a senha." }
-            },
-            onFail = { err -> if (err != null) message = err },
-        )
+        runCatching {
+            Biometrics.prompt(activity, "Abrir o Book", "Use sua biometria", cipher,
+                onSuccess = { c ->
+                    val p = auth.completeBiometricUnlock(c)
+                    if (p != null) onSuccess(p, false) else { bioAvailable = false; message = "Biometria inválida. Use a senha." }
+                },
+                onFail = { err -> if (err != null) message = err },
+            )
+        }
     }
 
     LaunchedEffect(Unit) {
-        if (autoBiometric && bioAvailable && lockout <= 0) biometric()
+        if (autoBiometric && bioAvailable && lockout <= 0) {
+            // Só abre a biometria com a tela realmente visível (evita erro ao voltar para o app).
+            val activity = context.findActivity()
+            if (activity != null) activity.lifecycle.withResumed { } else return@LaunchedEffect
+            biometric()
+        }
     }
 
     Column(
@@ -203,7 +212,7 @@ fun LockGate(onWiped: () -> Unit) {
     val app = BookApp.instance
     val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf<LockStage>(LockStage.Lock) }
-    val reason = Session.lockReason.value
+    val reason by Session.lockReason.collectAsState()
     val minutes = app.settings.value.sessionMinutes
 
     when (val s = stage) {

@@ -50,6 +50,7 @@ object Exporter {
         }.getOrDefault(false)
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun exportQ(context: Context, vault: Vault, item: VaultItem, strip: Boolean): Boolean {
         val resolver = context.contentResolver
         val (collection, dir) = when (item.kind) {

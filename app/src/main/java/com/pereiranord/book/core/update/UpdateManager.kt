@@ -123,8 +123,16 @@ object UpdateManager {
                 }
             }
         } catch (e: Exception) {
-            UpdateState.Error(e.message ?: "Falha ao verificar")
+            UpdateState.Error(friendly(e, "Falha ao verificar"))
         }
+    }
+
+    private fun friendly(e: Exception, fallback: String): String = when (e) {
+        is javax.net.ssl.SSLException, is java.security.cert.CertificateException ->
+            "Conexão bloqueada: o certificado do servidor não é confiável (possível interceptação da rede). Nada foi baixado."
+        is java.net.UnknownHostException -> "Sem conexão com a internet."
+        is java.net.SocketTimeoutException -> "A conexão demorou demais. Tente de novo."
+        else -> e.message ?: fallback
     }
 
     suspend fun downloadAndInstall(context: Context) = withContext(Dispatchers.IO) {
@@ -166,7 +174,7 @@ object UpdateManager {
             install(context, file)
         } catch (e: Exception) {
             file.delete()
-            _state.value = UpdateState.Error(e.message ?: "Falha na atualização")
+            _state.value = UpdateState.Error(friendly(e, "Falha na atualização"))
         }
     }
 
