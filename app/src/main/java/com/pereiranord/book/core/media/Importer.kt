@@ -132,6 +132,7 @@ class ImportJob(
                         ItemKind.PHOTO -> ThumbnailMaker.forImage(context, src.uri)
                         ItemKind.VIDEO -> ThumbnailMaker.forVideo(context, src.uri)
                         ItemKind.AUDIO -> ThumbnailMaker.forAudio(context, src.uri)
+                        ItemKind.DOCUMENT -> if (com.pereiranord.book.core.docs.DocTypes.of(src.mime, src.name) == com.pereiranord.book.core.docs.DocKind.PDF) ThumbnailMaker.forPdf(context, src.uri) else MediaMeta(null)
                         else -> MediaMeta(null)
                     }
                     meta.thumb?.let { vault.writeThumb(itemId, it) }

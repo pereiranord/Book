@@ -43,6 +43,7 @@ class BookApp : Application(), ImageLoaderFactory {
         selfDestruct = SelfDestruct(this, store, device, settings, guard)
         auth = Authenticator(store, guard, settings, selfDestruct)
         selfDestruct.resumeIfPending()
+        com.pereiranord.book.core.docs.PdfDoc.cleanup(this)
 
         imageLoader = BookImageLoader.create(this)
         // Ao trancar: limpa imagens descriptografadas da memória.

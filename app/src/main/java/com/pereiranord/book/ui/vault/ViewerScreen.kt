@@ -102,6 +102,12 @@ fun ViewerScreen(nav: NavHostController, filter: String, startId: String) {
                     modifier = Modifier.fillMaxSize(),
                     onClick = { chrome = !chrome },
                 )
+                ItemKind.AUDIO -> AudioPlayerPage(
+                    vault, item, active = pager.currentPage == page,
+                    hasPrev = page > 0, hasNext = page < items.lastIndex,
+                    onPrev = { scope.launch { pager.animateScrollToPage(page - 1) } },
+                    onNext = { scope.launch { pager.animateScrollToPage(page + 1) } },
+                )
                 else -> MediaPage(vault, item, active = pager.currentPage == page, onControls = { chrome = it })
             }
         }
@@ -170,18 +176,7 @@ private fun MediaPage(vault: Vault, item: VaultItem, active: Boolean, onControls
         return
     }
 
-    val player = remember(item.id) {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(VaultDataSource.Factory(vault)))
-            .build()
-            .apply {
-                setMediaItem(MediaItem.fromUri(VaultDataSource.uriFor(item.id)))
-                val resume = item.lastPositionMs
-                if (resume > 3_000 && (item.durationMs == 0L || resume < item.durationMs - 3_000)) seekTo(resume)
-                prepare()
-                playWhenReady = true
-            }
-    }
+    val player = remember(item.id) { vaultPlayer(context, vault, item).apply { playWhenReady = true } }
 
     fun savePosition() {
         val pos = player.currentPosition

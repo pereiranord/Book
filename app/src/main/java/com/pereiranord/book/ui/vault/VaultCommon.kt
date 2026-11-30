@@ -40,6 +40,11 @@ object Routes {
     const val UPDATE = "update"
     const val CHANGE_CREDENTIAL = "change-credential"
     const val NEW_RECOVERY = "new-recovery"
+    const val CAMERA = "camera"
+    const val RECORDER = "recorder"
+    const val DOC = "doc/{id}"
+
+    fun doc(id: String) = "doc/$id"
 
     fun items(filter: String) = "items/${Uri.encode(filter)}"
     fun viewer(filter: String, id: String) = "viewer/${Uri.encode(filter)}/$id"
