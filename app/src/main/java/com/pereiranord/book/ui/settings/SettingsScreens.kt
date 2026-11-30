@@ -422,6 +422,8 @@ fun SecurityInfoScreen(nav: NavHostController) {
             "PIN curto ou padrão simples são mais fáceis de adivinhar ou de ver por cima do ombro.",
             "Arquivos exportados saem da proteção do Book.",
             "Ao \"mover\", o original apagado pode ser recuperável por perícia até ser sobrescrito.",
+            "Vídeo da câmera interna: enquanto grava, existe um arquivo temporário em claro na área privada do app (apagado ao terminar).",
+            "Gravação de áudio em segundo plano mantém a chave do cofre na memória até a gravação terminar.",
             "Esquecendo senha e código de recuperação, não há como recuperar nada.",
         ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp)) }
     }
