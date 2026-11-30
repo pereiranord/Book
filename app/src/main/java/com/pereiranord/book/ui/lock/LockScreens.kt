@@ -204,7 +204,13 @@ suspend fun openMainSession(payload: SlotPayload, viaPassword: Boolean) {
     val app = BookApp.instance
     val vault = withContext(Dispatchers.IO) { VaultRegistry.acquire(payload) }
     Session.open(vault, viaPassword)
-    app.appScope.launch(Dispatchers.IO) { runCatching { VaultOps.purgeExpiredTrash(vault, app.settings.value.trashDays) } }
+    app.appScope.launch(Dispatchers.IO) {
+        runCatching { VaultOps.purgeExpiredTrash(vault, app.settings.value.trashDays) }
+        // Vídeo da câmera interrompido (app fechado no meio): entra no cofre agora.
+        if (VaultRegistry.retain(vault)) {
+            try { runCatching { com.pereiranord.book.core.camera.CameraStore.recoverOrphans(app, vault) } } finally { VaultRegistry.release(vault) }
+        }
+    }
 }
 
 @Composable

@@ -75,6 +75,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.pereiranord.book.BookApp
+import com.pereiranord.book.core.docs.DocKind
+import com.pereiranord.book.core.docs.DocTypes
 import com.pereiranord.book.core.media.Exporter
 import com.pereiranord.book.core.session.Session
 import com.pereiranord.book.core.settings.SortOrder
@@ -114,6 +116,7 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
     var renameAlbum by remember { mutableStateOf(false) }
     var deleteAlbum by remember { mutableStateOf(false) }
     var infoItem by remember { mutableStateOf<VaultItem?>(null) }
+    var audioMenu by remember { mutableStateOf(false) }
 
     BackHandler(enabled = validSelected.isNotEmpty()) { selected = emptySet() }
 
@@ -197,12 +200,19 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
                 FloatingActionButton(
                     onClick = {
                         val kindFilter = filter.removePrefix("kind-")
-                        if (kindFilter == "PHOTO" || kindFilter == "VIDEO" || filter == "media") nav.navigate(Routes.PICKER)
-                        else actions.openDocuments(albumId)
+                        when {
+                            kindFilter == "PHOTO" || kindFilter == "VIDEO" || filter == "media" -> nav.navigate(Routes.PICKER)
+                            kindFilter == "AUDIO" -> audioMenu = true
+                            else -> actions.openDocuments(albumId)
+                        }
                     },
                     containerColor = BookColors.Blue, contentColor = Color.White,
                     modifier = Modifier.padding(bottom = 64.dp),
                 ) { Icon(Icons.Outlined.Add, "Adicionar") }
+                DropdownMenu(audioMenu, onDismissRequest = { audioMenu = false }) {
+                    DropdownMenuItem(text = { Text("Gravar áudio") }, onClick = { audioMenu = false; nav.navigate(Routes.RECORDER) })
+                    DropdownMenuItem(text = { Text("Importar arquivos de áudio") }, onClick = { audioMenu = false; actions.openDocuments(albumId) })
+                }
             }
         },
     ) { pad ->
@@ -227,7 +237,12 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
                         selected = validSelected,
                         onSelectedChange = { selected = it },
                         onOpen = { item ->
-                            if (!isTrash && isViewable(item)) nav.navigate(Routes.viewer(filter, item.id)) else infoItem = item
+                            when {
+                                isTrash -> infoItem = item
+                                isViewable(item) -> nav.navigate(Routes.viewer(filter, item.id))
+                                DocTypes.of(item) != DocKind.NONE -> nav.navigate(Routes.doc(item.id))
+                                else -> infoItem = item
+                            }
                         },
                         groupByDate = settings.sort == SortOrder.DATE_DESC || settings.sort == SortOrder.DATE_ASC,
                         listView = settings.listView,
@@ -474,10 +489,10 @@ fun FileInfoSheet(vault: Vault, item: VaultItem, isTrash: Boolean, onDismiss: ()
             }
             Spacer(Modifier.height(16.dp))
             DetailsTable(item)
-            if (!isViewable(item)) {
+            if (!isViewable(item) && DocTypes.of(item) == DocKind.NONE) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "O visualizador interno de documentos chega na próxima etapa. O arquivo já está guardado e criptografado.",
+                    "Este tipo de arquivo fica guardado e criptografado, mas não tem visualizador interno. Exporte para abrir em outro app.",
                     style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted,
                 )
             }

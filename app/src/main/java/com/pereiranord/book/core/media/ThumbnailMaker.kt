@@ -116,6 +116,25 @@ object ThumbnailMaker {
         }
     }
 
+    /** Miniatura da primeira página de um PDF. */
+    fun forPdf(context: Context, uri: Uri): MediaMeta = try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            android.graphics.pdf.PdfRenderer(pfd).use { r ->
+                if (r.pageCount == 0) return@use MediaMeta(null)
+                r.openPage(0).use { p ->
+                    val w = MAX
+                    val h = (w.toLong() * p.height / p.width.coerceAtLeast(1)).toInt().coerceIn(50, MAX * 2)
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    p.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    MediaMeta(encode(bmp))
+                }
+            }
+        } ?: MediaMeta(null)
+    } catch (_: Exception) {
+        MediaMeta(null)
+    }
+
     /** Com ACCESS_MEDIA_LOCATION, lê o arquivo original (com GPS) em vez da versão sem localização. */
     fun originalUri(context: Context, uri: Uri): Uri {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || uri.authority != MediaStore.AUTHORITY) return uri

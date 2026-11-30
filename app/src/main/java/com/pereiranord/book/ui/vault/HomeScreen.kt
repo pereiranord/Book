@@ -67,6 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.pereiranord.book.BookApp
 import com.pereiranord.book.core.security.RootDetector
+import com.pereiranord.book.core.recorder.AudioRecorderEngine
+import com.pereiranord.book.core.recorder.RecStatus
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PhotoCamera
 import com.pereiranord.book.core.session.LockReason
 import com.pereiranord.book.core.session.Session
 import com.pereiranord.book.core.vault.ItemKind
@@ -91,6 +95,7 @@ fun HomeScreen(nav: NavHostController) {
     var stats by remember { mutableStateOf<StorageStats?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     val rooted = remember { RootDetector.isProbablyRooted(context) }
+    val recState by AudioRecorderEngine.state.collectAsState()
 
     LaunchedEffect(index) { stats = withContext(Dispatchers.IO) { runCatching { vault.stats() }.getOrNull() } }
 
@@ -126,6 +131,22 @@ fun HomeScreen(nav: NavHostController) {
         ) {
             if (rooted) item {
                 InfoBanner("Este aparelho parece ter ROOT. Apps com root podem capturar a tela ou a senha. Use o Book com cuidado.", warning = true)
+            }
+            if (recState.status != RecStatus.IDLE) item {
+                InfoBanner(
+                    when (recState.status) {
+                        RecStatus.PAUSED -> "Gravação pausada · ${Fmt.duration(recState.elapsedMs)}"
+                        RecStatus.SAVING -> "Salvando gravação…"
+                        else -> "Gravando áudio · ${Fmt.duration(recState.elapsedMs)}"
+                    },
+                ) { TextButton(onClick = { nav.navigate(Routes.RECORDER) }) { Text("Abrir") } }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QuickAction("Câmera", Icons.Outlined.PhotoCamera, Modifier.weight(1f)) { nav.navigate(Routes.CAMERA) }
+                    QuickAction("Gravar", Icons.Outlined.Mic, Modifier.weight(1f)) { nav.navigate(Routes.RECORDER) }
+                    QuickAction("Importar", Icons.Outlined.Add, Modifier.weight(1f)) { showAdd = true }
+                }
             }
             if (!recoveryOk) item {
                 InfoBanner("Você ainda não confirmou o código de recuperação.", warning = true) {
@@ -184,6 +205,12 @@ fun HomeScreen(nav: NavHostController) {
         ModalBottomSheet(onDismissRequest = { showAdd = false }, containerColor = BookColors.SurfaceHigh) {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
                 Text("Adicionar ao cofre", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
+                AddOption(Icons.Outlined.PhotoCamera, "Câmera do Book", "Fotos e vídeos direto no cofre, sem passar pela galeria") {
+                    showAdd = false; nav.navigate(Routes.CAMERA)
+                }
+                AddOption(Icons.Outlined.Mic, "Gravar áudio", "Gravação criptografada enquanto grava") {
+                    showAdd = false; nav.navigate(Routes.RECORDER)
+                }
                 AddOption(Icons.Outlined.PhotoLibrary, "Fotos e vídeos da galeria", "Escolha várias de uma vez") {
                     showAdd = false; nav.navigate(Routes.PICKER)
                 }
@@ -218,6 +245,18 @@ private fun CategoryCard(c: Cat, modifier: Modifier) {
             Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${c.count}", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
         }
+    }
+}
+
+@Composable
+private fun QuickAction(title: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(BookColors.BlueDeep.copy(alpha = 0.45f)).clickable(onClick = onClick).padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = BookColors.BlueSoft)
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = MaterialTheme.typography.labelLarge)
     }
 }
 

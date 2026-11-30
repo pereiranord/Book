@@ -38,6 +38,9 @@ import com.pereiranord.book.ui.settings.NewRecoveryCodeScreen
 import com.pereiranord.book.ui.settings.SecurityInfoScreen
 import com.pereiranord.book.ui.settings.SettingsScreen
 import com.pereiranord.book.ui.settings.UpdateScreen
+import com.pereiranord.book.ui.camera.CameraScreen
+import com.pereiranord.book.ui.docs.DocumentViewerScreen
+import com.pereiranord.book.ui.recorder.RecorderScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +94,7 @@ fun VaultHost(vault: Vault) {
 
         val index by vault.index.collectAsState()
         pending?.let { p ->
-            val allMovable = p.sources.all { OriginalDeleter.canDelete(it.uri) }
+            val allMovable = p.sources.all { OriginalDeleter.canDelete(context, it.uri) }
             ImportModeDialog(
                 count = p.sources.size,
                 albums = index.albums,
@@ -133,6 +136,11 @@ private fun VaultNav(nav: NavHostController) {
         composable(Routes.UPDATE) { UpdateScreen(nav) }
         composable(Routes.CHANGE_CREDENTIAL) { ChangeCredentialScreen(nav) }
         composable(Routes.NEW_RECOVERY) { NewRecoveryCodeScreen(nav) }
+        composable(Routes.CAMERA) { CameraScreen(nav) }
+        composable(Routes.RECORDER) { RecorderScreen(nav) }
+        composable(Routes.DOC, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+            DocumentViewerScreen(nav, e.arguments?.getString("id") ?: "")
+        }
     }
 }
 

@@ -19,7 +19,9 @@ object OriginalDeleter {
 
     fun isMediaStore(uri: Uri) = uri.authority == MediaStore.AUTHORITY
 
-    fun canDelete(uri: Uri): Boolean = isMediaStore(uri) || DocumentsContract.isDocumentUri(null, uri) || uri.scheme == "content"
+    /** O Book só oferece "mover" quando sabe apagar o original: galeria (MediaStore) ou seletor de arquivos (SAF). */
+    fun canDelete(context: Context, uri: Uri): Boolean =
+        isMediaStore(uri) || runCatching { DocumentsContract.isDocumentUri(context, uri) }.getOrDefault(false)
 
     fun prepare(context: Context, uris: List<Uri>): Plan {
         val resolver = context.contentResolver
