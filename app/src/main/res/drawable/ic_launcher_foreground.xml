@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Livro -->
+    <path
+        android:fillColor="#3D8BFF"
+        android:pathData="M34,30h34a6,6 0,0 1,6 6v40a2,2 0,0 1,-2 2H38a4,4 0,0 1,-4 -4V30z" />
+    <path
+        android:fillColor="#1C3D73"
+        android:pathData="M34,70a4,4 0,0 1,4 -4h36v4H38a0,0 0,0 0,0 0v0a4,4 0,0 0,-4 4z" />
+    <path
+        android:fillColor="#0B0F17"
+        android:pathData="M40,30h4v36h-4z" />
+    <!-- Cadeado -->
+    <path
+        android:fillColor="#0B0F17"
+        android:pathData="M51,46v-4a6,6 0,0 1,12 0v4h-3v-4a3,3 0,0 0,-6 0v4z" />
+    <path
+        android:fillColor="#0B0F17"
+        android:pathData="M49,46h16a1,1 0,0 1,1 1v11a1,1 0,0 1,-1 1H49a1,1 0,0 1,-1 -1V47a1,1 0,0 1,1 -1z" />
+    <path
+        android:fillColor="#3D8BFF"
+        android:pathData="M57,50a2,2 0,0 1,1 3.7V56h-2v-2.3A2,2 0,0 1,57 50z" />
+</vector>

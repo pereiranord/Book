@@ -1,0 +1,82 @@
+name: Release
+
+# Publica uma versão no GitHub Releases. É daqui que o botão
+# "Procurar atualização" do app baixa o APK (com o SHA-256 ao lado).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da versão (ex.: v0.3.0) — precisa bater com versionName"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Conferir segredos de assinatura
+        env:
+          KS: ${{ secrets.BOOK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::error::Configure os secrets BOOK_KEYSTORE_BASE64, BOOK_KEYSTORE_PASSWORD, BOOK_KEY_ALIAS e BOOK_KEY_PASSWORD (veja o README)."
+            exit 1
+          fi
+
+      - name: Conferir versão x tag
+        run: |
+          VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if [ "v$VN" != "$TAG" ]; then
+            echo "::error::A tag $TAG não bate com versionName v$VN"
+            exit 1
+          fi
+
+      - name: Restaurar keystore
+        env:
+          KS: ${{ secrets.BOOK_KEYSTORE_BASE64 }}
+        run: echo "$KS" | base64 -d > "$RUNNER_TEMP/book-release.jks"
+
+      - name: Testes e APK assinado
+        env:
+          BOOK_KEYSTORE_FILE: ${{ runner.temp }}/book-release.jks
+          BOOK_KEYSTORE_PASSWORD: ${{ secrets.BOOK_KEYSTORE_PASSWORD }}
+          BOOK_KEY_ALIAS: ${{ secrets.BOOK_KEY_ALIAS }}
+          BOOK_KEY_PASSWORD: ${{ secrets.BOOK_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Apagar keystore do runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/book-release.jks"
+
+      - name: Preparar APK e SHA-256
+        run: |
+          APK="Book-$TAG.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+          echo "SHA=$(cut -d' ' -f1 "$APK.sha256")" >> "$GITHUB_ENV"
+
+      - name: Publicar no GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "Book-$TAG.apk" "Book-$TAG.apk.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Book $TAG" \
+            --notes "Atualização do Book $TAG.
+
+          SHA-256: $SHA"
