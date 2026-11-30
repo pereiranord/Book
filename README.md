@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.2.0, com as etapas 1 e 2 do plano e o botão de atualização.**
+**Versão atual: 0.3.0, com as etapas 1, 2 e 3 do plano e o botão de atualização.**
 
 ## O que já funciona
 
@@ -40,6 +40,24 @@ criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 - Álbuns, favoritos, busca, ordenação e lixeira com prazo configurável.
 - Exportar com aviso, com opção de remover a localização (GPS) das fotos.
 
+### Etapa 3 – Câmera, gravador, documentos e áudio
+- **Câmera interna**:
+  - foto e vídeo, câmera frontal/traseira, flash, zoom por pinça, foco ao tocar, sem som de obturador;
+  - vai direto para o cofre e não aparece na galeria;
+  - a foto é criptografada direto da memória;
+  - o vídeo passa por um temporário privado, que é apagado logo depois;
+  - um vídeo interrompido (app fechado no meio) entra no cofre na próxima abertura.
+- **Gravador**:
+  - AAC criptografado enquanto grava (nada em claro no disco);
+  - continua com a tela apagada, com notificação neutra (pausar/parar);
+  - qualidade normal ou alta; dá para renomear.
+- **Documentos sem app externo**:
+  - PDF com zoom por página;
+  - TXT/CSV em tabela;
+  - DOCX com títulos, listas, negrito/itálico e tabelas;
+  - XLSX com abas.
+- **Player de áudio**: barra de progresso, ±10 s, anterior/próxima, velocidade de 0,5× a 2×, repetir e retomar de onde parou.
+
 ### Atualização
 Em Configurações → **Procurar atualização**. Veja a seção de releases abaixo.
 
@@ -53,12 +71,16 @@ Em Configurações → **Procurar atualização**. Veja a seção de releases ab
 | Aparelho | Slots envolvidos por chave AES-256 do Android Keystore (TEE/StrongBox), não exportável |
 | Biometria | Chave do Keystore com biometria forte, invalidada ao cadastrar nova digital |
 | Compartilhar | Tela separada; sempre pede autenticação; nada é lido antes; sair descarta |
+| PDF aberto | Android 11+: arquivo anônimo em memória (memfd); Android 8–10: temporário apagado do sistema de arquivos logo ao abrir |
+| DOCX/XLSX | XML sem DTD/entidades externas (anti-XXE), limites contra *zip bomb* e caminhos `../` |
 
 **Limitações** (também explicadas dentro do app):
 - celular com root ou malware pode capturar a tela ou o que é digitado;
 - com o cofre aberto, os dados estão em RAM;
 - arquivos exportados saem da proteção;
 - ao "mover", o original apagado pode ser recuperável por perícia;
+- vídeo da câmera: existe um arquivo temporário em claro na área privada do app enquanto grava;
+- durante uma gravação de áudio em segundo plano, a chave do cofre fica na memória até a gravação terminar;
 - sem a senha e sem o código de recuperação, não há como recuperar nada.
 
 ## Releases e atualização pelo app
