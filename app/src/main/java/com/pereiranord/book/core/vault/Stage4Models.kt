@@ -68,3 +68,10 @@ data class FolderData(
     /** Última informação da pasta: tem senha própria (dados criptografados ao trancar). */
     val separateLock: Boolean? = null,
 )
+
+/** Dados de segurança do cofre verdadeiro (criptografados com a chave dele). */
+@Serializable
+data class SecurityData(
+    /** Chave privada que abre as fotos de intruso (a pública fica fora do cofre, só tranca). */
+    val intruderKey: String? = null,
+)

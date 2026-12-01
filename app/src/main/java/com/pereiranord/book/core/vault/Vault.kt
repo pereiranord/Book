@@ -46,6 +46,7 @@ class Vault internal constructor(
     val passwords = SecureDoc(File(dir, "passwords.bin"), Kdf.hkdf(mk, "book.passwords.v1"), "book.passwords.v1".toByteArray(), PasswordsData.serializer(), PasswordsData())
     val browser = SecureDoc(File(dir, "browser.bin"), Kdf.hkdf(mk, "book.browser.v1"), "book.browser.v1".toByteArray(), BrowserData.serializer(), BrowserData())
     val folder = SecureDoc(File(dir, "folder.bin"), Kdf.hkdf(mk, "book.folder.v1"), "book.folder.v1".toByteArray(), FolderData.serializer(), FolderData())
+    val security = SecureDoc(File(dir, "security.bin"), Kdf.hkdf(mk, "book.security.v1"), "book.security.v1".toByteArray(), SecurityData.serializer(), SecurityData())
     private val stream = StreamCipher(contentKey)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val mutex = Mutex()
@@ -79,7 +80,7 @@ class Vault internal constructor(
 
     internal fun load() {
         dir.mkdirs()
-        notes.load(); passwords.load(); browser.load(); folder.load()
+        notes.load(); passwords.load(); browser.load(); folder.load(); security.load()
         val loaded = readIndex(indexFile) ?: readIndex(indexBak) ?: VaultIndex()
         _index.value = loaded
     }
@@ -182,7 +183,7 @@ class Vault internal constructor(
     internal fun close() {
         isClosed = true
         mk.wipe(); metaKey.wipe(); thumbKey.wipe(); contentKey.wipe()
-        notes.close(); passwords.close(); browser.close(); folder.close()
+        notes.close(); passwords.close(); browser.close(); folder.close(); security.close()
         _index.value = VaultIndex()
     }
 

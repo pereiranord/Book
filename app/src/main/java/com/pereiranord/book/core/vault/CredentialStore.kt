@@ -153,6 +153,8 @@ class CredentialStore(
         val kf = read() ?: return null
         val kek = hasher.derive(secret, kf.salt.unb64(), kf.kdf)
         var found: SlotPayload? = null
+        var decoy: SlotPayload? = null
+        // Testa todos os slots sempre (mesmo tempo com ou sem cofre falso).
         for (slot in kf.slots) {
             val inner = device.unwrap(slot.unb64()) ?: continue
             val plain = try {
@@ -160,14 +162,16 @@ class CredentialStore(
             } catch (_: Exception) {
                 null
             } ?: continue
-            if (found == null) {
-                found = runCatching { json.decodeFromString<SlotPayload>(String(plain, Charsets.UTF_8)) }.getOrNull()
-                    ?.takeIf { it.role == SlotPayload.ROLE_PRIMARY || it.role == SlotPayload.ROLE_RECOVERY || it.role == SlotPayload.ROLE_DECOY }
+            val p = runCatching { json.decodeFromString<SlotPayload>(String(plain, Charsets.UTF_8)) }.getOrNull()
+            when (p?.role) {
+                SlotPayload.ROLE_PRIMARY, SlotPayload.ROLE_RECOVERY -> if (found == null) found = p
+                SlotPayload.ROLE_DECOY -> if (decoy == null) decoy = p
             }
             plain.wipe()
         }
         kek.wipe()
-        return found?.copy(pad = "")
+        // O cofre verdadeiro tem prioridade se a mesma senha abrir os dois.
+        return (found ?: decoy)?.copy(pad = "")
     }
 
     /** Regrava um slot com um novo segredo (troca de senha ou novo código de recuperação). */

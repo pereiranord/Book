@@ -272,9 +272,15 @@ fun ChangeCredentialScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     var done by remember { mutableStateOf(false) }
     var verified by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
     if (!verified) {
         ConfirmIdentity("Confirme que é você") { verified = true }
         return
+    }
+    problem?.let { msg ->
+        AlertDialog(onDismissRequest = { problem = null }, containerColor = BookColors.SurfaceHigh, title = { Text("Não foi possível") }, text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { problem = null }) { Text("OK") } })
     }
     if (done) {
         SettingsPage("Acesso alterado", nav) {
@@ -285,17 +291,19 @@ fun ChangeCredentialScreen(nav: NavHostController) {
         }
         return
     }
-    CredentialSetupFlow(
-        title = "Novo acesso",
-        onDone = { type, secret ->
-            scope.launch {
-                app.auth.changeCredential(vault, type, secret)
-                Session.markPasswordEntered()
-                done = true
-            }
-        },
-        onCancel = { nav.popBackStack() },
-    )
+    androidx.compose.runtime.key(attempt) {
+        CredentialSetupFlow(
+            title = "Novo acesso",
+            onDone = { type, secret ->
+                scope.launch {
+                    runCatching { app.auth.changeCredential(vault, type, secret) }
+                        .onSuccess { Session.markPasswordEntered(); done = true }
+                        .onFailure { problem = it.message ?: "Erro ao salvar"; attempt++ }
+                }
+            },
+            onCancel = { nav.popBackStack() },
+        )
+    }
 }
 
 @Composable

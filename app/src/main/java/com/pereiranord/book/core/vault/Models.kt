@@ -77,6 +77,9 @@ data class SlotRefs(
     /** Slot do cofre falso e a pasta dele (só o cofre verdadeiro sabe). */
     val decoy: Int? = null,
     val decoyDir: String? = null,
+    /** Chave e id do cofre falso, para trocar a senha dele sem perder o conteúdo. */
+    val decoyKey: String? = null,
+    val decoyId: String? = null,
 )
 
 @Serializable

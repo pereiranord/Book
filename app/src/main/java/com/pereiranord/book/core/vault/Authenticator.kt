@@ -83,10 +83,56 @@ class Authenticator(
         val refs = vault.index.value.slots ?: error("Cofre sem referência de slots")
         val mk = vault.masterKeyCopy()
         try {
+            if (refs.decoy != null && store.unlock(secret.copyOf())?.role == SlotPayload.ROLE_DECOY) {
+                throw IllegalArgumentException("Essa é a senha do cofre falso. Escolha outra.")
+            }
+            val oldType = store.lockType()
             store.replaceSlot(refs.primary, SlotPayload(vault.id, mk.b64(), SlotPayload.ROLE_PRIMARY, refs.primary), secret, newType)
+            // Mudou o tipo (ex.: PIN → senha): a senha do cofre falso não dá mais para digitar.
+            // O acesso dele é desativado, mas o conteúdo fica guardado para uma nova senha.
+            if (refs.decoy != null && oldType != null && oldType != newType) {
+                store.clearSlot(refs.decoy)
+                vault.update { it.copy(slots = refs.copy(decoy = null)) }
+            }
         } finally {
             mk.wipe(); secret.wipe()
         }
+    }
+
+    // ---- Cofre falso ----
+
+    /**
+     * Cria o cofre falso (ou troca a senha dele, mantendo o conteúdo). A senha precisa ser do
+     * mesmo tipo da principal e diferente dela. Só o cofre verdadeiro sabe que o falso existe.
+     */
+    suspend fun setupDecoy(vault: Vault, secret: ByteArray) = withContext(Dispatchers.Default) {
+        try {
+            check(!vault.isDecoy) { "Indisponível" }
+            val refs = vault.index.value.slots ?: error("Cofre sem referência de slots")
+            val opens = store.unlock(secret.copyOf())
+            if (opens != null && opens.role != SlotPayload.ROLE_DECOY) {
+                throw IllegalArgumentException("Essa senha já abre o cofre verdadeiro. Escolha outra.")
+            }
+            val existing = refs.decoyKey?.let { SlotPayload(refs.decoyId ?: com.pereiranord.book.core.crypto.Rand.hex(16), it, SlotPayload.ROLE_DECOY, refs.decoy ?: -1) }
+            val (slot, payload) = store.writeDecoy(refs.primary, refs.recovery, refs.decoy, existing, secret)
+            val mk = payload.mk.unb64()
+            val dir = VaultRegistry.dirNameFor(mk)
+            mk.wipe()
+            vault.update { it.copy(slots = refs.copy(decoy = slot, decoyDir = dir, decoyKey = payload.mk, decoyId = payload.vaultId)) }
+            // Prepara a pasta e o índice (vazios) do cofre falso.
+            val dv = VaultRegistry.acquire(payload)
+            VaultRegistry.release(dv)
+        } finally {
+            secret.wipe()
+        }
+    }
+
+    /** Remove o cofre falso: a senha dele deixa de funcionar e o conteúdo dele é apagado. */
+    suspend fun removeDecoy(vault: Vault) = withContext(Dispatchers.Default) {
+        val refs = vault.index.value.slots ?: return@withContext
+        refs.decoy?.let { store.clearSlot(it) }
+        refs.decoyDir?.let { java.io.File(VaultRegistry.vaultsRoot(), it).deleteRecursively() }
+        vault.update { it.copy(slots = refs.copy(decoy = null, decoyDir = null, decoyKey = null, decoyId = null)) }
     }
 
     /** Gera um novo código de recuperação (o antigo deixa de funcionar). */

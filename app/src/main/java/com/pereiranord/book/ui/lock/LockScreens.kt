@@ -203,7 +203,14 @@ private sealed interface LockStage {
 suspend fun openMainSession(payload: SlotPayload, viaPassword: Boolean) {
     val app = BookApp.instance
     val vault = withContext(Dispatchers.IO) { VaultRegistry.acquire(payload) }
-    Session.open(vault, viaPassword)
+    if (vault.isDecoy) {
+        // Cofre falso: não abre a janela da biometria (ela abre o verdadeiro). Até a senha
+        // verdadeira ser digitada de novo, a tela de bloqueio só aceita senha.
+        Session.clearPasswordWindow()
+        Session.open(vault, viaPassword = false)
+    } else {
+        Session.open(vault, viaPassword)
+    }
     app.appScope.launch(Dispatchers.IO) {
         runCatching { VaultOps.purgeExpiredTrash(vault, app.settings.value.trashDays) }
         // Vídeo da câmera interrompido (app fechado no meio): entra no cofre agora.
@@ -242,7 +249,13 @@ fun LockGate(onWiped: () -> Unit) {
             title = "Crie um novo acesso",
             onDone = { type, secret ->
                 scope.launch {
-                    app.auth.changeCredential(s.vault, type, secret)
+                    val ok = runCatching { app.auth.changeCredential(s.vault, type, secret) }
+                    if (ok.isFailure) {
+                        android.widget.Toast.makeText(app, ok.exceptionOrNull()?.message ?: "Erro ao salvar", android.widget.Toast.LENGTH_LONG).show()
+                        stage = LockStage.Lock
+                        VaultRegistry.release(s.vault)
+                        return@launch
+                    }
                     val code = app.auth.regenerateRecovery(s.vault)
                     stage = LockStage.ShowCode(s.vault, code)
                 }
