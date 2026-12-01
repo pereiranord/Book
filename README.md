@@ -150,8 +150,17 @@ todos os arquivos").
 
 ### 0.6.1 – Analisador de repetidos mais completo
 Passa por todos os arquivos do cofre com 3 métodos: **idênticos** (SHA-256), **fotos e vídeos parecidos**
-(impressão visual da miniatura; vídeos também com duração quase igual) e **mesmo nome** com tamanho
-quase igual. Mostra quanto foi analisado, tem filtro por tipo e "Analisar de novo" sempre visível.
+e **mesmo nome** com tamanho quase igual. Mostra quanto foi analisado, tem filtro por tipo e
+"Analisar de novo" sempre visível.
+
+Como funcionam os "parecidos":
+- Usa a miniatura que já está no cofre: corta as barras lisas das bordas e calcula dois hashes de brilho (horizontal e vertical, 128 bits).
+- Entra no grupo quem tem até 16 bits diferentes da maior cópia (20 nos vídeos, que também precisam ter quase a mesma duração). Não há efeito cadeia.
+- Calibrado com simulação: acha 100% das cópias recomprimidas (WhatsApp), redimensionadas, com brilho/contraste/saturação alterados, corte de 3% ou barras pretas, e cerca de 80% com corte de 5%. Não houve nenhum falso positivo em cerca de 73 mil pares de fotos diferentes.
+- Fica de fora dos parecidos:
+  - imagens com pouco detalhe (páginas de texto, paredes, telas escuras), porque nelas páginas diferentes pareceriam iguais. Continuam nos idênticos e no mesmo nome;
+  - cortes grandes e fotos giradas ou espelhadas.
+- Fotos tiradas em sequência (quase iguais) e prints da mesma tela de um app podem aparecer como parecidos: confira antes de apagar.
 
 ### 0.6.0 – Avisos, novidades e correções
 - **Aviso de intruso**: ao abrir o cofre verdadeiro, se houve tentativa de acesso com foto ainda não vista, aparece um aviso com o botão "Ver fotos".

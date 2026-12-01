@@ -208,3 +208,63 @@ class NameDuplicatesTest {
         assertEquals(com.pereiranord.book.core.files.MatchKind.NAME, groups.single().kind)
     }
 }
+
+class SimilarSignatureTest {
+    private val scanner = com.pereiranord.book.core.files.VaultScanner
+
+    /** "Foto" sintética: ondas suaves em várias escalas + luz lateral + manchas, como textura natural. */
+    private fun photo(seed: Long, w: Int = 120, h: Int = 90): IntArray {
+        val r = java.util.Random(seed)
+        val waves = List(6) { DoubleArray(5) { r.nextDouble() } }
+        val gx = r.nextDouble() - 0.5; val gy = r.nextDouble() - 0.5
+        val blobs = List(3) { DoubleArray(4) { r.nextDouble() } }
+        return IntArray(w * h) { i ->
+            val x = (i % w).toDouble() / w; val y = (i / w).toDouble() / h
+            var v = 128.0 + 120 * (gx * (x - .5) + gy * (y - .5))
+            waves.forEachIndexed { k, p -> v += 40.0 / (k + 1) * kotlin.math.sin((p[0] * 6 + 1) * (k + 1) * x * 3 + (p[1] * 6 + 1) * (k + 1) * y * 3 + p[2] * 6.28) }
+            blobs.forEach { b -> if ((x - b[0]) * (x - b[0]) + (y - b[1]) * (y - b[1]) < 0.02 + b[2] * 0.03) v = v * 0.4 + b[3] * 255 * 0.6 }
+            v.toInt().coerceIn(0, 255)
+        }
+    }
+
+    private fun halve(src: IntArray, w: Int, h: Int) = IntArray((w / 2) * (h / 2)) { i ->
+        val x = (i % (w / 2)) * 2; val y = (i / (w / 2)) * 2
+        (src[y * w + x] + src[y * w + x + 1] + src[(y + 1) * w + x] + src[(y + 1) * w + x + 1]) / 4
+    }
+
+    private fun letterbox(src: IntArray, w: Int, h: Int, bar: Int): IntArray {
+        val out = IntArray(w * (h + 2 * bar)) // barras pretas em cima e embaixo (foto vista num print)
+        for (y in 0 until h) System.arraycopy(src, y * w, out, (y + bar) * w, w)
+        return out
+    }
+
+    @Test fun copiesStayCloseAndDifferentPhotosStayFar() {
+        val max = com.pereiranord.book.core.files.VaultScanner.PHOTO_MAX_DIST
+        val sigs = (1L..40L).map { scanner.signature(photo(it), 120, 90) }
+        sigs.forEach { assertNotEquals(com.pereiranord.book.core.files.VaultScanner.NO_DETAIL, it) }
+        for (i in 0 until 10) {
+            val img = photo(i + 1L)
+            val base = sigs[i]
+            assert(scanner.distance(base, scanner.signature(halve(img, 120, 90), 60, 45))!! <= max) { "metade do tamanho" }
+            assert(scanner.distance(base, scanner.signature(letterbox(img, 120, 90, 30), 120, 150))!! <= max) { "com barras pretas" }
+            assert(scanner.distance(base, scanner.signature(IntArray(img.size) { (img[it] * 115 / 100).coerceAtMost(255) }, 120, 90))!! <= max) { "mais clara" }
+        }
+        var tooClose = 0
+        for (a in sigs.indices) for (b in a + 1 until sigs.size) if (scanner.distance(sigs[a], sigs[b])!! <= max) tooClose++
+        assertEquals(0, tooClose)
+    }
+
+    @Test fun flatImagesAndTextPagesAreLeftOut() {
+        val r = java.util.Random(5)
+        assertEquals(com.pereiranord.book.core.files.VaultScanner.NO_DETAIL, scanner.signature(IntArray(100 * 80) { 30 + r.nextInt(3) }, 100, 80))
+        // Página de texto: margens brancas e linhas escuras finas com final irregular.
+        val w = 90; val h = 127
+        val lineEnd = IntArray(h) { w - 12 - r.nextInt(6) }
+        val page = IntArray(w * h) { i ->
+            val x = i % w; val y = i / w
+            if (y in 12 until h - 12 && y % 3 == 0 && x in 10 until lineEnd[y]) 50 else 245
+        }
+        assertEquals(com.pereiranord.book.core.files.VaultScanner.NO_DETAIL, scanner.signature(page, w, h))
+        assertNull(scanner.distance(com.pereiranord.book.core.files.VaultScanner.NO_DETAIL, scanner.signature(photo(1), 120, 90)))
+    }
+}

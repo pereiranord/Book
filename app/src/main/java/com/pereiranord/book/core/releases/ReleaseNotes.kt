@@ -21,7 +21,8 @@ object ReleaseNotes {
             "0.6.1", 9, "01/12/2026", "Analisador de repetidos mais completo",
             added = listOf(
                 "O analisador passa por TODOS os arquivos do cofre e mostra quanto foi analisado.",
-                "Novo: fotos e vídeos parecidos (a mesma imagem em outra qualidade, tamanho ou compressão, como cópias do WhatsApp).",
+                "Novo: fotos e vídeos parecidos: a mesma imagem em outra qualidade, tamanho ou compressão (cópias do WhatsApp), mais clara ou escura, com pequeno corte ou com barras pretas.",
+                "Páginas de texto e imagens quase lisas ficam fora dos parecidos, para não confundir documentos diferentes.",
                 "Novo: arquivos com o mesmo nome (ex.: \"contrato (1).pdf\") e tamanho quase igual.",
                 "Filtro por tipo de repetição e botões para selecionar só os idênticos ou também os parecidos.",
                 "Botão \"Analisar de novo\" sempre visível depois da análise.",

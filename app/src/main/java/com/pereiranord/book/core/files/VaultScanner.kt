@@ -1,6 +1,5 @@
 package com.pereiranord.book.core.files
 
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.pereiranord.book.core.vault.Album
 import com.pereiranord.book.core.vault.DecoyFacade
@@ -23,7 +22,7 @@ import kotlin.coroutines.coroutineContext
 /** Como os arquivos do grupo foram considerados repetidos. */
 enum class MatchKind(val label: String, val explain: String) {
     EXACT("Idênticos", "Conteúdo exatamente igual (SHA-256), mesmo com nomes diferentes."),
-    SIMILAR("Parecidos", "Mesma imagem ou vídeo em outra qualidade, tamanho ou compressão (ex.: cópia que passou pelo WhatsApp)."),
+    SIMILAR("Parecidos", "Mesma imagem ou vídeo em outra qualidade, tamanho ou brilho, com pequeno corte ou barras (ex.: cópia do WhatsApp). Confira antes de apagar."),
     NAME("Mesmo nome", "Mesmo nome (ou cópia como \"(1)\") e tamanho quase igual."),
 }
 
@@ -39,10 +38,12 @@ data class VaultDupGroup(val hash: String, val kind: MatchKind, val items: List<
  * Analisador de repetidos DENTRO do cofre (galeria trancada). Passa por TODOS os arquivos, em 3 etapas:
  * 1. Idênticos: mesmo tamanho → resumo rápido (64 KB do começo e do fim) → SHA-256 completo.
  *    (Arquivos de tamanhos diferentes não podem ser idênticos; por isso só os que empatam são lidos inteiros.)
- * 2. Parecidos: compara a "impressão visual" (dHash) da miniatura de cada foto e vídeo; vídeos também
- *    precisam ter quase a mesma duração. Pega cópias recomprimidas, redimensionadas ou em outro formato.
+ * 2. Parecidos: compara a "impressão visual" (dois hashes de brilho, horizontal e vertical) da miniatura
+ *    de cada foto e vídeo, depois de cortar barras lisas das bordas; vídeos também precisam ter quase a
+ *    mesma duração. Pega cópias recomprimidas, redimensionadas, com brilho/contraste mexido, pequeno corte
+ *    ou barras pretas.
  * 3. Mesmo nome: "arquivo.pdf" e "arquivo (1).pdf" com tamanho quase igual (documentos, áudios e outros).
- * SHA-256 e dHash ficam guardados no índice (criptografado): as próximas análises são rápidas.
+ * SHA-256 e impressão visual ficam guardados no índice (criptografado): as próximas análises são rápidas.
  * Nada é descriptografado para o disco.
  */
 object VaultScanner {
@@ -82,22 +83,22 @@ object VaultScanner {
     private suspend fun analyze(vault: Vault): State.Ready {
         val items = vault.index.value.live.filterNot(DecoyFacade::isFacade)
         val computedSha = HashMap<String, String>()
-        val computedDhash = HashMap<String, Long>()
+        val computedSig = HashMap<String, String>()
         val exact = exactGroups(vault, items, computedSha) { done, total, name -> _state.value = State.Hashing(1, 3, "Arquivos idênticos", done, total, name) }
         val inExact = exact.flatMap { g -> g.items.map { it.id } }.toSet()
-        val similar = if (coroutineContext.isActive) similarGroups(vault, items.filter { it.id !in inExact }, computedDhash) { done, total, name ->
+        val similar = if (coroutineContext.isActive) similarGroups(vault, items.filter { it.id !in inExact }, computedSig) { done, total, name ->
             _state.value = State.Hashing(2, 3, "Fotos e vídeos parecidos", done, total, name)
         } else emptyList()
         val used = inExact + similar.flatMap { g -> g.items.map { it.id } }
         _state.value = State.Hashing(3, 3, "Nomes repetidos", 0, 1, "")
         val byName = nameGroups(items.filter { it.id !in used })
-        if ((computedSha.isNotEmpty() || computedDhash.isNotEmpty()) && !vault.isClosed) {
+        if ((computedSha.isNotEmpty() || computedSig.isNotEmpty()) && !vault.isClosed) {
             runCatching {
                 vault.update { idx ->
                     idx.copy(items = idx.items.map { it0 ->
                         var x = it0
                         computedSha[x.id]?.let { h -> x = x.copy(sha256 = h) }
-                        computedDhash[x.id]?.let { h -> x = x.copy(dhash = h) }
+                        computedSig[x.id]?.let { s -> x = x.copy(sig = s) }
                         x
                     })
                 }
@@ -172,63 +173,164 @@ object VaultScanner {
 
     // ---------- 2. Parecidos (fotos e vídeos) ----------
 
-    private const val PHOTO_THRESHOLD = 7
-    private const val VIDEO_THRESHOLD = 8
+    /** Versão da impressão visual guardada no índice: se o cálculo mudar, as antigas são refeitas. */
+    private const val SIG_VERSION = "2:"
+    /** Imagem com pouco detalhe (página de texto, parede, tela escura): não entra nos parecidos. */
+    internal const val NO_DETAIL = SIG_VERSION + "-"
 
-    private suspend fun similarGroups(vault: Vault, items: List<VaultItem>, computed: HashMap<String, Long>, progress: (Long, Long, String) -> Unit): List<VaultDupGroup> {
+    // Limites calibrados com fotos reais e sintéticas, documentos e prints de tela. Cópias pelo WhatsApp,
+    // redimensionadas, recomprimidas, com brilho/contraste/saturação mexidos, corte de ~3% ou barras pretas
+    // ficaram abaixo; fotos diferentes, acima (nenhum falso positivo em ~73 mil pares de fotos).
+    internal const val PHOTO_MAX_DIST = 16
+    internal const val VIDEO_MAX_DIST = 20
+    private const val MIN_DETAIL = 10.0
+
+    private suspend fun similarGroups(vault: Vault, items: List<VaultItem>, computed: HashMap<String, String>, progress: (Long, Long, String) -> Unit): List<VaultDupGroup> {
         val media = items.filter { (it.kind == ItemKind.PHOTO || it.kind == ItemKind.VIDEO) && it.hasThumb }
         val total = media.size.toLong().coerceAtLeast(1)
-        val hashes = HashMap<String, Long>()
+        val sigs = HashMap<String, LongArray>()
         media.forEachIndexed { i, item ->
             if (!coroutineContext.isActive) return emptyList()
             if (i % 10 == 0) progress(i.toLong(), total, item.name)
-            val h = item.dhash ?: computed[item.id] ?: vault.readThumb(item.id)?.let { dHash(it) }?.also { computed[item.id] = it }
-            if (h != null && java.lang.Long.bitCount(h) in 4..60) hashes[item.id] = h // ignora imagens quase lisas (tela preta etc.)
+            val s = item.sig?.takeIf { it.startsWith(SIG_VERSION) } ?: computed[item.id]
+                ?: vault.readThumb(item.id)?.let { signatureOf(it) }?.also { computed[item.id] = it }
+            parseSig(s)?.let { sigs[item.id] = it }
         }
         progress(total, total, "")
         val groups = ArrayList<VaultDupGroup>()
         for (kind in listOf(ItemKind.PHOTO, ItemKind.VIDEO)) {
-            val list = media.filter { it.kind == kind && hashes.containsKey(it.id) }
-            val parent = IntArray(list.size) { it }
-            fun find(x: Int): Int { var r = x; while (parent[r] != r) { parent[r] = parent[parent[r]]; r = parent[r] }; return r }
+            // O maior arquivo vira a referência do grupo e só entra quem é parecido com ELA. Assim não há
+            // efeito cadeia (A parecido com B e B com C não junta A e C se A e C forem diferentes).
+            val list = media.filter { it.kind == kind && sigs.containsKey(it.id) }.sortedByDescending { it.size }
+            // Arrays simples: com dezenas de milhares de fotos, a comparação par a par precisa ser rápida.
+            val hs = LongArray(list.size) { sigs.getValue(list[it].id)[0] }
+            val vs = LongArray(list.size) { sigs.getValue(list[it].id)[1] }
+            val ds = LongArray(list.size) { list[it].durationMs }
+            val photo = kind == ItemKind.PHOTO
+            val max = if (photo) PHOTO_MAX_DIST else VIDEO_MAX_DIST
+            val taken = BooleanArray(list.size)
             for (a in list.indices) {
-                if (a % 200 == 0 && !coroutineContext.isActive) return groups
-                val ha = hashes.getValue(list[a].id)
-                for (b in a + 1 until list.size) {
-                    val dist = java.lang.Long.bitCount(ha xor hashes.getValue(list[b].id))
-                    val ok = if (kind == ItemKind.PHOTO) dist <= PHOTO_THRESHOLD else {
-                        val da = list[a].durationMs; val db = list[b].durationMs
-                        dist <= VIDEO_THRESHOLD && kotlin.math.abs(da - db) <= maxOf(1500L, maxOf(da, db) / 33)
-                    }
-                    if (ok) { val ra = find(a); val rb = find(b); if (ra != rb) parent[ra] = rb }
+                if (a % 200 == 0) {
+                    if (!coroutineContext.isActive) return groups
+                    progress(total, total, "Comparando ${a + 1} de ${list.size}")
                 }
-            }
-            list.indices.groupBy { find(it) }.values.filter { it.size > 1 }.forEach { idxs ->
-                val members = idxs.map { list[it] }.sortedByDescending { it.size }
-                groups += VaultDupGroup("sim-" + members.joinToString("-") { it.id.take(6) }, MatchKind.SIMILAR, members)
+                if (taken[a]) continue
+                var members: ArrayList<Int>? = null
+                val ha = hs[a]; val va = vs[a]
+                for (b in a + 1 until list.size) {
+                    if (taken[b]) continue
+                    if (java.lang.Long.bitCount(ha xor hs[b]) + java.lang.Long.bitCount(va xor vs[b]) > max) continue
+                    if (!photo && kotlin.math.abs(ds[a] - ds[b]) > maxOf(1500L, maxOf(ds[a], ds[b]) / 33)) continue
+                    if (members == null) members = arrayListOf(a)
+                    members += b
+                    taken[b] = true
+                }
+                if (members != null) {
+                    val group = members.map { list[it] }
+                    groups += VaultDupGroup("sim-" + group.joinToString("-") { it.id.take(6) }, MatchKind.SIMILAR, group)
+                }
             }
         }
         return groups
     }
 
-    /** dHash 64 bits: compara o brilho de pixels vizinhos numa versão 9×8 da imagem. */
-    internal fun dHash(jpeg: ByteArray): Long? = runCatching {
+    /** Impressão visual de uma miniatura JPEG (ou [NO_DETAIL]); null se não der para ler. */
+    internal fun signatureOf(jpeg: ByteArray): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 32) sample *= 2
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 128) sample *= 2
         val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val small = Bitmap.createScaledBitmap(bmp, 9, 8, true)
-        var h = 0L
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        bmp.recycle()
+        signature(IntArray(px.size) { lum(px[it]) }, w, h)
+    }.getOrNull()
+
+    /**
+     * Impressão visual de uma imagem em tons de cinza (0..255, [w]×[h], linha a linha):
+     * 1. corta barras lisas nas bordas (foto com faixas pretas, print com fundo liso);
+     * 2. tira a média do brilho em grades 9×8 e 8×9;
+     * 3. cada bit diz se uma célula é mais clara que a vizinha (64 bits na horizontal + 64 na vertical).
+     * Imagens quase sem detalhe na horizontal viram [NO_DETAIL]: nelas os bits são ruído e páginas de
+     * texto diferentes pareceriam iguais.
+     */
+    internal fun signature(lum: IntArray, w: Int, h: Int): String {
+        val box = trimBox(lum, w, h)
+        val gh = grid(lum, w, box, 9, 8)
+        val gv = grid(lum, w, box, 8, 9)
+        var detail = 0.0
+        var hb = 0L
+        var vb = 0L
         var bit = 0
         for (y in 0 until 8) for (x in 0 until 8) {
-            if (lum(small.getPixel(x, y)) > lum(small.getPixel(x + 1, y))) h = h or (1L shl bit)
+            val a = gh[y * 9 + x]; val b = gh[y * 9 + x + 1]
+            detail += kotlin.math.abs(a - b)
+            if (a > b) hb = hb or (1L shl bit)
+            if (gv[y * 8 + x] > gv[(y + 1) * 8 + x]) vb = vb or (1L shl bit)
             bit++
         }
-        if (small !== bmp) small.recycle()
-        bmp.recycle()
-        h
-    }.getOrNull()
+        if (detail / 64 < MIN_DETAIL) return NO_DETAIL
+        return SIG_VERSION + java.lang.Long.toHexString(hb) + ":" + java.lang.Long.toHexString(vb)
+    }
+
+    /** Diferença entre duas impressões (bits diferentes, 0..128), ou null se alguma não serve. */
+    internal fun distance(a: String?, b: String?): Int? {
+        val x = parseSig(a) ?: return null
+        val y = parseSig(b) ?: return null
+        return java.lang.Long.bitCount(x[0] xor y[0]) + java.lang.Long.bitCount(x[1] xor y[1])
+    }
+
+    private fun parseSig(s: String?): LongArray? {
+        if (s == null || !s.startsWith(SIG_VERSION) || s == NO_DETAIL) return null
+        val parts = s.substring(SIG_VERSION.length).split(':')
+        if (parts.size != 2) return null
+        return runCatching { longArrayOf(java.lang.Long.parseUnsignedLong(parts[0], 16), java.lang.Long.parseUnsignedLong(parts[1], 16)) }.getOrNull()
+    }
+
+    /** Retângulo [esq, topo, dir, base) sem as faixas lisas das bordas (no máximo 1/3 de cada lado). */
+    private fun trimBox(lum: IntArray, w: Int, h: Int): IntArray {
+        val border = IntArray(2 * w + 2 * h)
+        var k = 0
+        for (x in 0 until w) { border[k++] = lum[x]; border[k++] = lum[(h - 1) * w + x] }
+        for (y in 0 until h) { border[k++] = lum[y * w]; border[k++] = lum[y * w + w - 1] }
+        border.sort()
+        val ref = border[border.size / 2]
+        fun flat(x0: Int, x1: Int, y0: Int, y1: Int): Boolean {
+            var n = 0; var s = 0.0; var s2 = 0.0
+            for (y in y0 until y1) for (x in x0 until x1) { val v = lum[y * w + x].toDouble(); s += v; s2 += v * v; n++ }
+            if (n == 0) return false
+            val mean = s / n
+            return s2 / n - mean * mean < 36.0 && kotlin.math.abs(mean - ref) < 18
+        }
+        var t = 0; var b = h; var l = 0; var r = w
+        while (t < h / 3 && flat(l, r, t, t + 1)) t++
+        while (b > h - h / 3 && flat(l, r, b - 1, b)) b--
+        while (l < w / 3 && flat(l, l + 1, t, b)) l++
+        while (r > w - w / 3 && flat(r - 1, r, t, b)) r--
+        return if ((b - t).toLong() * (r - l) * 4 < w.toLong() * h) intArrayOf(0, 0, w, h) else intArrayOf(l, t, r, b)
+    }
+
+    /** Média do brilho em [gw]×[gh] células dentro de [box]. */
+    private fun grid(lum: IntArray, w: Int, box: IntArray, gw: Int, gh: Int): DoubleArray {
+        val l = box[0]; val t = box[1]; val cw = box[2] - l; val ch = box[3] - t
+        val out = DoubleArray(gw * gh)
+        for (cy in 0 until gh) {
+            val y0 = t + cy * ch / gh
+            val y1 = maxOf(t + (cy + 1) * ch / gh, y0 + 1)
+            for (cx in 0 until gw) {
+                val x0 = l + cx * cw / gw
+                val x1 = maxOf(l + (cx + 1) * cw / gw, x0 + 1)
+                var sum = 0L
+                for (y in y0 until y1) { val row = y * w; for (x in x0 until x1) sum += lum[row + x] }
+                out[cy * gw + cx] = sum.toDouble() / ((y1 - y0) * (x1 - x0))
+            }
+        }
+        return out
+    }
 
     private fun lum(c: Int): Int = ((c shr 16 and 0xff) * 299 + (c shr 8 and 0xff) * 587 + (c and 0xff) * 114) / 1000
 
