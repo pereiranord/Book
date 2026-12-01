@@ -6,4 +6,9 @@
         <item name="android:navigationBarColor">@color/book_bg</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <!-- Telas invisíveis que só executam comandos dentro da pasta segura. -->
+    <style name="Theme.Book.Translucent" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>

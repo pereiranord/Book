@@ -251,6 +251,15 @@ object ImportManager {
         return job
     }
 
+    fun startDownload(context: Context, scope: CoroutineScope, vault: Vault, req: com.pereiranord.book.core.browser.DownloadRequest): com.pereiranord.book.core.browser.DownloadJob? {
+        if (busy()) return null
+        if (!VaultRegistry.retain(vault)) return null
+        val job = com.pereiranord.book.core.browser.DownloadJob(context.applicationContext, vault, req)
+        _current.value = job
+        job.start(scope)
+        return job
+    }
+
     fun start(context: Context, scope: CoroutineScope, vault: Vault, sources: List<ImportSource>, mode: ImportMode, albumId: String?): ImportJob? {
         if (busy()) return null
         if (sources.isEmpty()) return null

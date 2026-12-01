@@ -55,6 +55,8 @@ data class VaultItem(
     val hasThumb: Boolean = false,
     val lastPositionMs: Long = 0,
     val exif: ExifInfo? = null,
+    /** Dados extras (ex.: pacote e versão de um APK guardado). */
+    val extra: Map<String, String> = emptyMap(),
 ) {
     val sortDate: Long get() = takenAt ?: addedAt
     val isGif: Boolean get() = mime.equals("image/gif", true)

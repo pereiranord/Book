@@ -1,0 +1,189 @@
+package com.pereiranord.book.core.folder
+
+import android.app.admin.DevicePolicyManager
+import android.content.ClipData
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.CrossProfileApps
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.PersistableBundle
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
+import android.provider.OpenableColumns
+import com.pereiranord.book.core.crypto.Rand
+import com.pereiranord.book.core.crypto.b64
+import com.pereiranord.book.core.crypto.unb64
+import com.pereiranord.book.core.vault.Vault
+import com.pereiranord.book.core.vault.VaultItem
+import com.pereiranord.book.core.vault.VaultRegistry
+import java.io.File
+import java.io.FileNotFoundException
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
+
+/** Lado de FORA da pasta segura: cria a pasta e manda comandos assinados para ela. */
+object FolderClient {
+    fun supported(c: Context): Boolean =
+        c.packageManager.hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS)
+
+    fun canCreate(c: Context): Boolean = runCatching {
+        c.getSystemService(DevicePolicyManager::class.java).isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)
+    }.getOrDefault(false)
+
+    /** O perfil onde o Book está instalado como dono (a pasta), se existir. */
+    fun profile(c: Context): UserHandle? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        runCatching { c.getSystemService(CrossProfileApps::class.java).targetUserProfiles.firstOrNull() }.getOrNull()
+    } else {
+        runCatching { c.getSystemService(UserManager::class.java).userProfiles.firstOrNull { it != Process.myUserHandle() } }.getOrNull()
+    }
+
+    fun exists(c: Context) = profile(c) != null
+
+    /** Intent do sistema que cria a pasta (perfil de trabalho) com o Book como administrador. */
+    fun provisionIntent(c: Context, secretB64: String): Intent =
+        Intent(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)
+            .putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME, BookAdminReceiver.component(c))
+            .putExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, PersistableBundle().apply { putString(FolderProtocol.ADMIN_SECRET, secretB64) })
+            .putExtra(DevicePolicyManager.EXTRA_PROVISIONING_SKIP_ENCRYPTION, true)
+
+    fun newSecret(): String = Rand.bytes(32).b64()
+
+    /** Apps visíveis (não congelados) dentro da pasta. */
+    fun visiblePackages(c: Context): Set<String> {
+        val user = profile(c) ?: return emptySet()
+        return runCatching {
+            c.getSystemService(LauncherApps::class.java).getActivityList(null, user).map { it.applicationInfo.packageName }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    /**
+     * Envia um comando para o Book da pasta. [secretB64] vem do cofre (só existe com ele aberto).
+     * Devolve false se a pasta não respondeu.
+     */
+    fun send(
+        c: Context,
+        cmd: FolderProtocol.Cmd,
+        secretB64: String?,
+        pkg: String? = null,
+        until: Long = 0,
+        uris: List<Uri> = emptyList(),
+        split: Boolean = false,
+        label: String? = null,
+    ): Boolean {
+        val ts = System.currentTimeMillis()
+        val nonce = Rand.hex(12)
+        val intent = Intent(FolderProtocol.ACTION).addCategory(Intent.CATEGORY_DEFAULT)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            .putExtra(FolderProtocol.EXTRA_CMD, cmd.name)
+            .putExtra(FolderProtocol.EXTRA_UNTIL, until)
+            .putExtra(FolderProtocol.EXTRA_TS, ts)
+            .putExtra(FolderProtocol.EXTRA_NONCE, nonce)
+            .putExtra(FolderProtocol.EXTRA_SPLIT, split)
+        pkg?.let { intent.putExtra(FolderProtocol.EXTRA_PKG, it) }
+        label?.let { intent.putExtra(FolderProtocol.EXTRA_LABEL, it) }
+        if (uris.isNotEmpty()) {
+            val clip = ClipData.newRawUri("apk", uris[0])
+            uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+            intent.clipData = clip
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (cmd.needsSignature) {
+            val secret = secretB64?.let { runCatching { it.unb64() }.getOrNull() } ?: return false
+            intent.putExtra(FolderProtocol.EXTRA_SIG, FolderProtocol.sign(secret, FolderProtocol.payload(cmd, pkg, until, ts, nonce, uris.size)))
+        }
+        return runCatching { c.startActivity(intent); true }.getOrDefault(false)
+    }
+}
+
+/**
+ * Entrega arquivos para o Book da pasta segura, com links de uso único que expiram em 10 min.
+ * - Itens do cofre saem descriptografados por um "cano" (pipe) em memória: nada vai para o disco.
+ * - Não é exportado: só quem recebe permissão explícita (a pasta) consegue ler.
+ */
+class VaultFileProvider : ContentProvider() {
+    private sealed interface Source {
+        val name: String; val size: Long; val mime: String; val expires: Long
+        data class Blob(val vaultId: String, val itemId: String, override val name: String, override val size: Long, override val mime: String, override val expires: Long) : Source
+        data class Local(val path: String, override val name: String, override val size: Long, override val mime: String, override val expires: Long) : Source
+    }
+
+    companion object {
+        private val tokens = ConcurrentHashMap<String, Source>()
+        private val retained = ConcurrentHashMap<String, Vault>()
+        private const val TTL = 10 * 60_000L
+
+        private fun authority(c: Context) = c.packageName + ".vaultfiles"
+
+        private fun sweep() {
+            val now = System.currentTimeMillis()
+            tokens.entries.removeIf { (t, s) -> (s.expires < now).also { if (it) retained.remove(t)?.let { v -> VaultRegistry.release(v) } } }
+        }
+
+        fun uriFor(c: Context, vault: Vault, item: VaultItem): Uri? {
+            sweep()
+            if (!VaultRegistry.retain(vault)) return null
+            val t = Rand.hex(16)
+            tokens[t] = Source.Blob(vault.id, item.id, item.name, item.size, item.mime, System.currentTimeMillis() + TTL)
+            retained[t] = vault
+            return Uri.parse("content://${authority(c)}/t/$t/${Uri.encode(item.name)}")
+        }
+
+        fun uriFor(c: Context, file: File, mime: String = "application/vnd.android.package-archive"): Uri {
+            sweep()
+            val t = Rand.hex(16)
+            tokens[t] = Source.Local(file.absolutePath, file.name, file.length(), mime, System.currentTimeMillis() + TTL)
+            return Uri.parse("content://${authority(c)}/t/$t/${Uri.encode(file.name)}")
+        }
+    }
+
+    private fun source(uri: Uri): Pair<String, Source> {
+        val t = uri.pathSegments.getOrNull(1) ?: throw FileNotFoundException()
+        val s = tokens[t] ?: throw FileNotFoundException("Link expirado")
+        if (s.expires < System.currentTimeMillis()) throw FileNotFoundException("Link expirado")
+        return t to s
+    }
+
+    override fun onCreate() = true
+    override fun getType(uri: Uri): String? = runCatching { source(uri).second.mime }.getOrNull()
+
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
+        val s = source(uri).second
+        return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf<Any>(s.name, s.size)) }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (mode != "r") throw FileNotFoundException("Somente leitura")
+        val (token, s) = source(uri)
+        return when (s) {
+            is Source.Local -> ParcelFileDescriptor.open(File(s.path), ParcelFileDescriptor.MODE_READ_ONLY)
+            is Source.Blob -> {
+                val vault = VaultRegistry.get(s.vaultId) ?: throw FileNotFoundException("Cofre trancado")
+                val pipe = ParcelFileDescriptor.createReliablePipe()
+                thread(name = "book-vaultfile") {
+                    try {
+                        ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out -> vault.openBlobStream(s.itemId).use { it.copyTo(out, 256 * 1024) } }
+                    } catch (e: Exception) {
+                        runCatching { pipe[1].closeWithError(e.message ?: "erro") }
+                    } finally {
+                        // Uso único: depois de entregue, o link deixa de valer e o cofre é liberado.
+                        tokens.remove(token); retained.remove(token)?.let { VaultRegistry.release(it) }
+                    }
+                }
+                pipe[0]
+            }
+        }
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+}

@@ -506,6 +506,9 @@ fun FileInfoSheet(vault: Vault, item: VaultItem, isTrash: Boolean, onDismiss: ()
                 SheetAction(if (item.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (item.favorite) "Remover dos favoritos" else "Favoritar") {
                     scope.launch { VaultOps.setFavorite(vault, setOf(item.id), !item.favorite) }; onDismiss()
                 }
+                if (com.pereiranord.book.core.apps.ApkMime.isApk(item)) {
+                    SheetAction(Icons.Outlined.FolderZip, "Instalar (celular ou pasta segura)") { onDismiss(); actions.openApps() }
+                }
                 if (ZipExtractJob.looksLikeZip(item.name, item.mime)) {
                     SheetAction(Icons.Outlined.FolderZip, "Extrair para o cofre") { onDismiss(); actions.extractVaultZip(item) }
                 }

@@ -1,6 +1,12 @@
 package com.pereiranord.book
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.UserManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -33,6 +39,30 @@ class BookApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Logo após ligar o celular (antes do 1º desbloqueio) o Android pode abrir o processo só
+        // para congelar a pasta segura. Nessa hora o armazenamento normal ainda está trancado:
+        // o resto do app só inicia depois do desbloqueio.
+        val um = getSystemService(UserManager::class.java)
+        if (!um.isUserUnlocked) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    runCatching { unregisterReceiver(this) }
+                    initialize()
+                }
+            }
+            ContextCompat.registerReceiver(this, receiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
+            if (um.isUserUnlocked) { runCatching { unregisterReceiver(receiver) }; initialize() }
+            return
+        }
+        initialize()
+    }
+
+    @Volatile private var initialized = false
+
+    @Synchronized
+    private fun initialize() {
+        if (initialized) return
+        initialized = true
         VaultRegistry.init(filesDir)
         settings = AppSettings(this)
         Session.init(this, settings)
@@ -50,6 +80,18 @@ class BookApp : Application(), ImageLoaderFactory {
         Session.addLockListener {
             imageLoader.memoryCache?.clear()
             com.pereiranord.book.core.media.ImportManager.dismiss()
+            // Trancou com o app na tela (botão, fim da sessão, autodestruição): congela a pasta segura na hora.
+            // (Ao sair do app, a pasta congela sozinha no fim da sessão.)
+            val reason = Session.lockReason.value
+            if (reason != com.pereiranord.book.core.session.LockReason.BACKGROUND &&
+                com.pereiranord.book.core.folder.FolderClient.exists(this)
+            ) {
+                com.pereiranord.book.core.folder.FolderClient.send(this, com.pereiranord.book.core.folder.FolderProtocol.Cmd.FREEZE, null)
+            }
+        }
+        // Navegador fechado à força da última vez: apaga os dados do WebView que sobraram.
+        if (com.pereiranord.book.ui.browser.BrowserCleanup.isDirty(this)) {
+            android.os.Handler(mainLooper).postDelayed({ com.pereiranord.book.ui.browser.BrowserCleanup.wipe(this) }, 3_000)
         }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -62,7 +104,7 @@ class BookApp : Application(), ImageLoaderFactory {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_UI_HIDDEN) imageLoader.memoryCache?.trimMemory(level)
+        if (initialized && level >= TRIM_MEMORY_UI_HIDDEN) imageLoader.memoryCache?.trimMemory(level)
     }
 
     companion object {

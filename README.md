@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.3.1, com as etapas 1, 2 e 3 do plano, extração de ZIP e o botão de atualização.**
+**Versão atual: 0.4.0, com as etapas 1 a 4 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs e pasta segura.**
 
 ## O que já funciona
 
@@ -70,6 +70,37 @@ criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 - Ao **mover** arquivos comuns para o cofre, cada original é apagado assim que sua cópia criptografada fica pronta.
   - Exceção: fotos e vídeos da galeria no Android 11+. O sistema exige uma confirmação única, que aparece no fim.
 
+### Etapa 4 – Notas, senhas, navegador e apps (0.4.0)
+Fica em **Cofre de dados** no painel inicial. Tudo é guardado criptografado dentro do cofre.
+
+- **Notas**:
+  - título, texto com negrito, itálico, título, listas e tarefas (com caixinha de marcar);
+  - 8 cores, fixar no topo, busca, anexos (arquivos do cofre);
+  - salva sozinha enquanto você digita; nota vazia é descartada;
+  - teclado em modo incógnito (não aprende o que é digitado).
+- **Senhas**:
+  - nome, usuário, senha, site e observações; favoritas no topo; busca;
+  - gerador (8 a 64 caracteres; maiúsculas, minúsculas, números, símbolos; evitar parecidos) com medidor de força;
+  - copiar marca o conteúdo como sensível e apaga a área de transferência em 30 s.
+- **Navegador privado**:
+  - só HTTPS (links `http://` viram `https://`); certificado inválido é sempre recusado;
+  - bloqueio de anúncios e rastreadores com lista embutida (nada é baixado);
+  - cookies de terceiros desligados; câmera, microfone e localização sempre negados;
+  - **downloads vão direto para o cofre**, criptografados enquanto baixam;
+  - favoritos protegidos no cofre;
+  - você escolhe: **apagar tudo ao fechar** (padrão) ou **guardar histórico e logins** criptografados no cofre.
+- **Apps (APK)**:
+  - **guardar no cofre o APK de um app instalado** (inclusive apps divididos em várias partes);
+  - importar um APK baixado (pelo navegador do Book ou de fora);
+  - **instalar no celular** a partir do cofre, pelo instalador oficial do Android.
+- **Pasta segura** (perfil de trabalho do Android administrado pelo Book):
+  - criada pelo próprio Android, aparece como aba "Trabalho" no launcher, com dados separados;
+  - **clonar um app instalado**: apps do sistema são ativados na pasta; apps baixados são instalados nela com os mesmos arquivos (o Android pede confirmação);
+  - **instalar um APK do cofre direto na pasta**: o APK sai descriptografado por um "cano" em memória, sem cópia em claro no disco;
+  - os apps da pasta ficam **congelados** (somem do launcher) e só são liberados com o cofre aberto;
+  - eles congelam na hora quando você tranca o Book, e sozinhos no fim da sessão de 1 hora; ao reiniciar o celular, começam congelados;
+  - na primeira instalação na pasta, o Android pede para permitir que o Book da pasta instale apps, e fecha o Book uma vez (é normal).
+
 ### Atualização
 Em Configurações → **Procurar atualização**. Veja a seção de releases abaixo.
 
@@ -85,6 +116,9 @@ Em Configurações → **Procurar atualização**. Veja a seção de releases ab
 | Compartilhar | Tela separada; sempre pede autenticação; nada é lido antes; sair descarta |
 | PDF aberto | Android 11+: arquivo anônimo em memória (memfd); Android 8–10: temporário apagado do sistema de arquivos logo ao abrir |
 | DOCX/XLSX | XML sem DTD/entidades externas (anti-XXE), limites contra *zip bomb* e caminhos `../` |
+| Notas, senhas, navegador | Um documento AES-256-GCM por recurso, com subchave HKDF própria e gravação atômica |
+| Downloads do navegador | Só HTTPS (inclusive redirecionamentos); criptografados em fluxo, direto no cofre |
+| Pasta segura | Comandos assinados com HMAC-SHA256 (segredo guardado no cofre), horário de no máximo 5 min e nonce único; APKs entregues por links de uso único que expiram em 10 min |
 
 **Limitações** (também explicadas dentro do app):
 - celular com root ou malware pode capturar a tela ou o que é digitado;
@@ -93,6 +127,11 @@ Em Configurações → **Procurar atualização**. Veja a seção de releases ab
 - ao "mover", o original apagado pode ser recuperável por perícia;
 - vídeo da câmera: existe um arquivo temporário em claro na área privada do app enquanto grava;
 - durante uma gravação de áudio em segundo plano, a chave do cofre fica na memória até a gravação terminar;
+- navegador: enquanto ele está aberto, o motor do Android (WebView) guarda cookies e cache em claro na área privada do app; o Book apaga ao fechar (ou na próxima abertura, se o app foi fechado à força);
+- navegador com "guardar logins": os cookies voltam sem os atributos originais (validade, domínio), então alguns sites podem pedir login de novo;
+- pasta segura: os dados dos apps clonados são protegidos pela criptografia do próprio Android (como qualquer app), não pela do Book;
+- pasta segura: ao sair do app com a pasta liberada, os apps dela continuam liberados até o fim da sessão (trancando pelo botão, congelam na hora);
+- pasta segura: remover um app do sistema da pasta apaga os dados dele e o esconde (o Android não deixa desinstalar só na pasta sem mexer no celular principal);
 - sem a senha e sem o código de recuperação, não há como recuperar nada.
 
 ## Releases e atualização pelo app
@@ -122,8 +161,8 @@ Em *Settings → Secrets and variables → Actions* do repositório, crie:
 
 ### Publicar uma versão
 1. Aumente `versionCode` e `versionName` em `app/build.gradle.kts`.
-2. Crie a tag `vX.Y.Z` (ou rode o workflow **Release** manualmente com essa tag).
-3. O workflow testa, assina, gera o `.sha256` e publica o release.
+2. Envie para a `main`: o workflow **Release** publica sozinho a versão nova (também dá para criar a tag `vX.Y.Z` ou rodar o workflow manualmente).
+3. O workflow testa, assina, confere o certificado, gera o `.sha256` e publica o release.
 
 ## Compilar localmente
 

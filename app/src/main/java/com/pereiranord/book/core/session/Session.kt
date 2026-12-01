@@ -44,6 +44,9 @@ object Session {
     private var backgroundJob: Job? = null
     private var backgroundAt = 0L
     private var externalUntil = 0L
+    private var inBackground = false
+    /** Saiu do app com uma tela do sistema aberta: prazo máximo dessa saída. */
+    private var externalBackgroundUntil = 0L
     private var tokenCounter = 0L
     private val lockListeners = mutableListOf<() -> Unit>()
 
@@ -128,26 +131,56 @@ object Session {
         }
     }
 
-    /** Antes de abrir um seletor do sistema (ex.: escolher documentos), para não trancar no meio. */
+    /**
+     * Antes de abrir uma tela do sistema a pedido do Book (seletor de arquivos, instalador,
+     * permissão), para não trancar no meio. Vale no máximo [maxMs]: se a pessoa sair por ali
+     * (ex.: apertar Início no seletor), o cofre tranca quando o prazo acabar.
+     */
     fun beginExternal(maxMs: Long = 10 * 60_000L) {
         externalUntil = BootInfo.elapsed() + maxMs
     }
 
+    /** A tela do sistema terminou. Se o Book continua em segundo plano, volta a contar o bloqueio normal. */
     fun endExternal() {
+        val wasActive = externalActive()
         externalUntil = 0
+        if (wasActive && inBackground) {
+            // O resultado da tela do sistema costuma chegar um instante antes de o Book voltar
+            // para a frente: só volta a contar se ele continuar em segundo plano.
+            scope.launch {
+                delay(2_000)
+                if (inBackground) startBackgroundCountdown()
+            }
+        }
     }
 
     private fun externalActive() = externalUntil > BootInfo.elapsed()
 
     fun onAppBackground() {
+        inBackground = true
         if (_state.value !is State.Unlocked) return
-        if (externalActive()) return
+        if (externalActive()) {
+            backgroundJob?.cancel()
+            externalBackgroundUntil = externalUntil
+            val wait = externalUntil - BootInfo.elapsed()
+            backgroundJob = scope.launch {
+                delay(wait)
+                if (inBackground) lock(LockReason.BACKGROUND)
+            }
+            return
+        }
+        startBackgroundCountdown()
+    }
+
+    private fun startBackgroundCountdown() {
+        if (_state.value !is State.Unlocked || !inBackground) return
+        externalBackgroundUntil = 0
         backgroundAt = BootInfo.elapsed()
         val ms = settings.value.autoLockSeconds * 1000L
+        backgroundJob?.cancel()
         if (ms <= 0) {
             lock(LockReason.BACKGROUND)
         } else {
-            backgroundJob?.cancel()
             backgroundJob = scope.launch {
                 delay(ms)
                 if (backgroundAt > 0) lock(LockReason.BACKGROUND)
@@ -156,11 +189,17 @@ object Session {
     }
 
     fun onAppForeground() {
+        inBackground = false
         backgroundJob?.cancel()
         val ms = settings.value.autoLockSeconds * 1000L
         if (_state.value is State.Unlocked && SessionPolicy.shouldLockAfterBackground(backgroundAt, BootInfo.elapsed(), ms)) {
             lock(LockReason.BACKGROUND)
         }
+        // A tela do sistema ficou aberta além do prazo (ou o celular dormiu nesse meio-tempo).
+        if (externalBackgroundUntil > 0 && BootInfo.elapsed() > externalBackgroundUntil && _state.value is State.Unlocked) {
+            lock(LockReason.BACKGROUND)
+        }
+        externalBackgroundUntil = 0
         backgroundAt = 0
         if (externalUntil != 0L && !externalActive()) {
             externalUntil = 0

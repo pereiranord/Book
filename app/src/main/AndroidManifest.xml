@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Remover um app clonado de dentro da pasta segura (com confirmação do Android). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- Câmera e gravador internos (o conteúdo vai direto para o cofre) -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -29,6 +31,16 @@
         android:maxSdkVersion="29"
         tools:ignore="ScopedStorage" />
 
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Para listar os apps instalados que podem ser copiados/clonados (só apps com ícone). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".BookApp"
         android:allowBackup="false"
@@ -42,6 +54,11 @@
         android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.Book"
         tools:targetApi="35">
+
+        <!-- Navegador privado: não envia estatísticas de uso do WebView ao Google. -->
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
 
         <activity
             android:name=".MainActivity"
@@ -82,6 +99,80 @@
             android:name=".core.recorder.RecorderService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- ===== Pasta segura (perfil de trabalho criado e administrado pelo Book) ===== -->
+        <receiver
+            android:name=".core.folder.BookAdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/book_device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name=".core.folder.FolderSetupActivity"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:theme="@style/Theme.Book.Translucent"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.app.action.PROVISIONING_SUCCESSFUL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Só é ativada DENTRO da pasta. Comandos sensíveis exigem assinatura HMAC. -->
+        <activity
+            android:name=".core.folder.FolderCommandActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.pereiranord.book.folder"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Book.Translucent">
+            <intent-filter>
+                <action android:name="com.pereiranord.book.action.FOLDER_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".core.folder.FolderFreezeReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".core.folder.FolderInstallReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".core.folder.FolderBootReceiver"
+            android:exported="true"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name=".core.folder.VaultFileProvider"
+            android:authorities="${applicationId}.vaultfiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <receiver
             android:name=".core.update.InstallResultReceiver"

@@ -331,6 +331,9 @@ fun UpdateScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val state by UpdateManager.state.collectAsState()
     LaunchedEffect(Unit) { UpdateManager.reset() }
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { com.pereiranord.book.core.session.Session.endExternal() }
 
     SettingsPage("Atualização", nav) {
         Spacer(Modifier.height(16.dp))
@@ -382,7 +385,10 @@ fun UpdateScreen(nav: NavHostController) {
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                        com.pereiranord.book.core.session.Session.beginExternal(5 * 60_000L)
+                        runCatching {
+                            permissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                        }.onFailure { com.pereiranord.book.core.session.Session.endExternal() }
                     }
                     UpdateManager.reset()
                 }, modifier = Modifier.fillMaxWidth()) { Text("Abrir permissão") }
@@ -415,6 +421,17 @@ fun SecurityInfoScreen(nav: NavHostController) {
             "Os arquivos ficam na área privada do app. Print e gravação de tela são bloqueados, o app aparece em branco na tela de recentes, " +
                 "campos de texto usam teclado em modo incógnito e não há backup automático na nuvem. Compartilhar para o Book sempre exige senha.",
         )
+        InfoBlock(
+            Icons.Outlined.Security, "Notas, senhas e navegador",
+            "Notas, senhas, favoritos e (se você escolher) histórico e logins do navegador ficam em documentos AES-256-GCM dentro do cofre, cada um com sua própria chave. " +
+                "O navegador só abre HTTPS, recusa certificado inválido, bloqueia rastreadores e manda downloads direto para o cofre, criptografados enquanto baixam.",
+        )
+        InfoBlock(
+            Icons.Outlined.Lock, "Pasta segura",
+            "É um perfil de trabalho do Android administrado pelo Book. Os comandos do Book para a pasta são assinados (HMAC-SHA256) com um segredo guardado no cofre, " +
+                "valem por no máximo 5 minutos e não podem ser repetidos. Os apps da pasta ficam congelados e só são liberados com o cofre aberto. " +
+                "APKs do cofre vão para a pasta por um link de uso único, sem cópia em claro no disco.",
+        )
         Text("Limitações (riscos que ainda existem)", style = MaterialTheme.typography.titleSmall, color = BookColors.Warning, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
         listOf(
             "Celular com root ou vírus com acesso de acessibilidade pode capturar a tela ou o que você digita.",
@@ -424,6 +441,10 @@ fun SecurityInfoScreen(nav: NavHostController) {
             "Ao \"mover\", o original apagado pode ser recuperável por perícia até ser sobrescrito.",
             "Vídeo da câmera interna: enquanto grava, existe um arquivo temporário em claro na área privada do app (apagado ao terminar).",
             "Gravação de áudio em segundo plano mantém a chave do cofre na memória até a gravação terminar.",
+            "Navegador: enquanto está aberto, o motor do Android (WebView) guarda cookies e cache em claro na área privada do app. O Book apaga tudo ao fechar.",
+            "Navegador com \"guardar logins\": alguns sites podem pedir login de novo, porque os cookies voltam sem todos os detalhes originais.",
+            "Pasta segura: os dados dos apps clonados são protegidos pela criptografia do Android (como qualquer app), não pela do Book.",
+            "Pasta segura: saindo do app com a pasta liberada, os apps dela ficam liberados até o fim da sessão. Use \"Trancar agora\" para congelar na hora.",
             "Esquecendo senha e código de recuperação, não há como recuperar nada.",
         ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp)) }
     }

@@ -245,9 +245,19 @@ class InstallResultReceiver : BroadcastReceiver() {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(confirm) }
+            // A tela de confirmação do Android não deve trancar o cofre no meio (no máximo 5 min).
+            com.pereiranord.book.core.session.Session.beginExternal(5 * 60_000L)
+            runCatching { context.startActivity(confirm) }.onFailure { com.pereiranord.book.core.session.Session.endExternal() }
             return
         }
-        UpdateManager.onInstallResult(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+        com.pereiranord.book.core.session.Session.endExternal()
+        val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        if (intent.getStringExtra(EXTRA_KIND) == KIND_APP) com.pereiranord.book.core.apps.ApkVault.onInstallResult(status, msg)
+        else UpdateManager.onInstallResult(status, msg)
+    }
+
+    companion object {
+        const val EXTRA_KIND = "book.install.kind"
+        const val KIND_APP = "app"
     }
 }

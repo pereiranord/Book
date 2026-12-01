@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Movie
@@ -174,12 +175,13 @@ fun HomeScreen(nav: NavHostController) {
                 }
             }
             item {
-                Text("Em breve", style = MaterialTheme.typography.titleSmall, color = BookColors.TextMuted, modifier = Modifier.padding(top = 8.dp))
+                Text("Cofre de dados", style = MaterialTheme.typography.titleSmall, color = BookColors.TextMuted, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SoonChip("Notas", Icons.AutoMirrored.Outlined.StickyNote2, Modifier.weight(1f))
-                    SoonChip("Senhas", Icons.Outlined.Key, Modifier.weight(1f))
-                    SoonChip("Navegador", Icons.Outlined.Language, Modifier.weight(1f))
+                    ToolChip("Notas", Icons.AutoMirrored.Outlined.StickyNote2, Modifier.weight(1f)) { nav.navigate(Routes.NOTES) }
+                    ToolChip("Senhas", Icons.Outlined.Key, Modifier.weight(1f)) { nav.navigate(Routes.PASSWORDS) }
+                    ToolChip("Navegador", Icons.Outlined.Language, Modifier.weight(1f)) { nav.navigate(Routes.BROWSER) }
+                    ToolChip("Apps", Icons.Outlined.Apps, Modifier.weight(1f)) { nav.navigate(Routes.APPS) }
                 }
             }
             val recent = live.sortedByDescending { it.addedAt }.take(12)
@@ -265,14 +267,15 @@ private fun QuickAction(title: String, icon: ImageVector, modifier: Modifier, on
 }
 
 @Composable
-private fun SoonChip(title: String, icon: ImageVector, modifier: Modifier) {
+private fun ToolChip(title: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.background(BookColors.Surface.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(12.dp),
+        modifier.clip(RoundedCornerShape(14.dp)).background(BookColors.Surface).border(1.dp, BookColors.Outline, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = BookColors.Outline)
+        Icon(icon, null, tint = BookColors.BlueSoft)
         Spacer(Modifier.height(4.dp))
-        Text(title, style = MaterialTheme.typography.labelMedium, color = BookColors.TextMuted)
+        Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 

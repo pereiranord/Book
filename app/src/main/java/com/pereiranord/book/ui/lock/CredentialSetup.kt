@@ -198,7 +198,7 @@ private fun LockTypeCard(icon: ImageVector, title: String, desc: String, onClick
 }
 
 /** Copia para a área de transferência marcado como sensível e apaga sozinho em 60 s. */
-fun copySensitive(context: Context, label: String, value: String) {
+fun copySensitive(context: Context, label: String, value: String, clearAfterMs: Long = 60_000) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = ClipData.newPlainText(label, value)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -214,7 +214,7 @@ fun copySensitive(context: Context, label: String, value: String) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
             }
         }
-    }, 60_000)
+    }, clearAfterMs)
 }
 
 /** Mostra o código de recuperação e exige que o usuário confirme que anotou. */

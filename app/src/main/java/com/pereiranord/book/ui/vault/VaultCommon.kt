@@ -46,6 +46,16 @@ object Routes {
 
     fun doc(id: String) = "doc/$id"
 
+    const val NOTES = "notes"
+    const val NOTE = "note/{id}"
+    const val PASSWORDS = "passwords"
+    const val PASSWORD_EDIT = "password/{id}"
+    const val BROWSER = "browser"
+    const val APPS = "apps"
+
+    fun note(id: String) = "note/$id"
+    fun passwordEdit(id: String) = "password/$id"
+
     fun items(filter: String) = "items/${Uri.encode(filter)}"
     fun viewer(filter: String, id: String) = "viewer/${Uri.encode(filter)}/$id"
 }

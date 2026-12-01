@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.compose.foundation.background
@@ -28,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -104,9 +107,14 @@ fun PrivateTextField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
     onDone: (() -> Unit)? = null,
+    password: Boolean = false,
+    reveal: Boolean = false,
 ) {
     val text = MaterialTheme.colorScheme.onSurface.toArgb()
     val hint = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    // O EditText é criado uma vez só: lê sempre a versão mais recente dos callbacks.
+    val currentOnChange by rememberUpdatedState(onValueChange)
+    val currentOnDone by rememberUpdatedState(onDone)
     Box(
         modifier
             .border(1.dp, BookColors.Outline, RoundedCornerShape(12.dp))
@@ -124,8 +132,7 @@ fun PrivateTextField(
                     textSize = 16f
                     imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
                         (if (singleLine) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NONE)
-                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                        (if (singleLine) 0 else InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+                    inputType = privateInputType(singleLine, password, reveal)
                     isSingleLine = singleLine
                     setText(value)
                     setSelection(value.length)
@@ -136,17 +143,32 @@ fun PrivateTextField(
                             val v = s?.toString().orEmpty()
                             if (v != (tag as? String)) {
                                 tag = v
-                                onValueChange(v)
+                                currentOnChange(v)
                             }
                         }
                     })
-                    setOnEditorActionListener { _, action, _ ->
-                        if (action == EditorInfo.IME_ACTION_DONE) { onDone?.invoke(); true } else false
+                    setOnEditorActionListener { _, action, event ->
+                        val done = currentOnDone
+                        when {
+                            action == EditorInfo.IME_ACTION_DONE -> { done?.invoke(); true }
+                            // Tecla Enter física (ou teclados que mandam Enter em vez de "Concluir").
+                            singleLine && action == EditorInfo.IME_NULL && event?.keyCode == KeyEvent.KEYCODE_ENTER -> {
+                                if (event.action == KeyEvent.ACTION_UP) done?.invoke()
+                                true
+                            }
+                            else -> false
+                        }
                     }
                     tag = value
                 }
             },
             update = { et ->
+                val wanted = privateInputType(singleLine, password, reveal)
+                if (et.inputType != wanted) {
+                    val sel = et.selectionStart
+                    et.inputType = wanted
+                    et.setSelection(sel.coerceIn(0, et.text.length))
+                }
                 if (et.text.toString() != value) {
                     et.tag = value
                     et.setText(value)
@@ -155,6 +177,12 @@ fun PrivateTextField(
             },
         )
     }
+}
+
+private fun privateInputType(singleLine: Boolean, password: Boolean, reveal: Boolean): Int = when {
+    password && reveal -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+    else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or (if (singleLine) 0 else InputType.TYPE_TEXT_FLAG_MULTI_LINE)
 }
 
 @Composable

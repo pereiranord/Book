@@ -44,6 +44,12 @@ import com.pereiranord.book.ui.settings.UpdateScreen
 import com.pereiranord.book.ui.camera.CameraScreen
 import com.pereiranord.book.ui.docs.DocumentViewerScreen
 import com.pereiranord.book.ui.recorder.RecorderScreen
+import com.pereiranord.book.ui.notes.NotesScreen
+import com.pereiranord.book.ui.notes.NoteEditorScreen
+import com.pereiranord.book.ui.passwords.PasswordsScreen
+import com.pereiranord.book.ui.passwords.PasswordEditScreen
+import com.pereiranord.book.ui.browser.BrowserScreen
+import com.pereiranord.book.ui.apps.AppsScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +62,7 @@ class VaultActions(
     val openZip: () -> Unit,
     /** Extrair um .zip que já está guardado no cofre. */
     val extractVaultZip: (VaultItem) -> Unit,
+    val openApps: () -> Unit,
 )
 
 val LocalVault = staticCompositionLocalOf<Vault> { error("Sem cofre") }
@@ -106,6 +113,7 @@ fun VaultHost(vault: Vault) {
                 zipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "multipart/x-zip"))
             },
             extractVaultZip = { item -> pendingZip = ZipSource.InVault(item.id, item.name, item.size) },
+            openApps = { nav.navigate(Routes.APPS) },
         )
     }
 
@@ -186,6 +194,12 @@ private fun VaultNav(nav: NavHostController) {
         composable(Routes.NEW_RECOVERY) { NewRecoveryCodeScreen(nav) }
         composable(Routes.CAMERA) { CameraScreen(nav) }
         composable(Routes.RECORDER) { RecorderScreen(nav) }
+        composable(Routes.NOTES) { NotesScreen(nav) }
+        composable(Routes.NOTE, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> NoteEditorScreen(nav, e.arguments?.getString("id") ?: "") }
+        composable(Routes.PASSWORDS) { PasswordsScreen(nav) }
+        composable(Routes.BROWSER) { BrowserScreen(nav) }
+        composable(Routes.APPS) { AppsScreen(nav) }
+        composable(Routes.PASSWORD_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> PasswordEditScreen(nav, e.arguments?.getString("id") ?: "new") }
         composable(Routes.DOC, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
             DocumentViewerScreen(nav, e.arguments?.getString("id") ?: "")
         }
