@@ -25,6 +25,10 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Masks
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.TheaterComedy
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
@@ -103,13 +107,13 @@ fun SettingsPage(title: String, nav: NavHostController, content: @Composable () 
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
     Text(title, style = MaterialTheme.typography.titleSmall, color = BookColors.BlueSoft, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp, start = 4.dp))
     Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape)) { content() }
 }
 
 @Composable
-private fun SettingRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+internal fun SettingRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -125,7 +129,7 @@ private fun SettingRow(icon: ImageVector, title: String, subtitle: String? = nul
 }
 
 @Composable
-private fun <T> ChoiceDialog(title: String, options: List<T>, current: T, label: (T) -> String, onPick: (T) -> Unit, onDismiss: () -> Unit, note: String? = null) {
+internal fun <T> ChoiceDialog(title: String, options: List<T>, current: T, label: (T) -> String, onPick: (T) -> Unit, onDismiss: () -> Unit, note: String? = null) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = BookColors.SurfaceHigh,
@@ -157,7 +161,17 @@ fun SettingsScreen(nav: NavHostController) {
     val bioAvailable = remember { Biometrics.available(context) }
 
     SettingsPage("Configurações", nav) {
-        Section("Segurança") {
+        if (!vault.isDecoy) Section("Privacidade") {
+            SettingRow(Icons.Outlined.Security, "Cofre de aplicativos", "Ambiente privado com apps, contas e dados próprios", onClick = { nav.navigate(Routes.APPS) })
+            SettingRow(Icons.Outlined.TheaterComedy, "Cofre falso", if (vault.index.value.slots?.decoy != null) "Ativo: outra senha abre um cofre de fachada" else "Desativado", onClick = { nav.navigate(Routes.DECOY) })
+            SettingRow(Icons.Outlined.PhotoCamera, "Segurança e intrusos", if (com.pereiranord.book.core.security.Intruders.isArmed(context)) "Foto do intruso ativa" else "Foto do intruso desativada", onClick = { nav.navigate(Routes.INTRUDERS) })
+            SettingRow(Icons.Outlined.Masks, "Disfarce do aplicativo", com.pereiranord.book.core.disguise.Disguise.current(context).label, onClick = { nav.navigate(Routes.DISGUISE) })
+            SettingRow(Icons.Outlined.Backup, "Backup e restauração", "Arquivo criptografado com senha própria", onClick = { nav.navigate(Routes.BACKUP) })
+        }
+        if (vault.isDecoy) Section("Backup") {
+            SettingRow(Icons.Outlined.Backup, "Backup e restauração", "Arquivo criptografado com senha própria", onClick = { nav.navigate(Routes.BACKUP) })
+        }
+        if (!vault.isDecoy) Section("Segurança") {
             SettingRow(Icons.Outlined.Password, "Alterar ${lockTypeLabel(app.auth.lockType()).lowercase()}", "Trocar o PIN/padrão/senha ou o tipo de bloqueio",
                 onClick = { nav.navigate(Routes.CHANGE_CREDENTIAL) })
             SettingRow(
@@ -253,7 +267,7 @@ private fun SelfDestructDialog(enabled: Boolean, threshold: Int, onDismiss: () -
 
 /** Pede o acesso atual antes de ações sensíveis (trocar senha, novo código). */
 @Composable
-private fun ConfirmIdentity(title: String, onVerified: () -> Unit) {
+internal fun ConfirmIdentity(title: String, onVerified: () -> Unit) {
     val vault = LocalVault.current
     var wrongVault by remember { mutableStateOf(false) }
     UnlockPanel(

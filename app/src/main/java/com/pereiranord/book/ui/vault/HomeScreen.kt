@@ -181,7 +181,11 @@ fun HomeScreen(nav: NavHostController) {
                     ToolChip("Notas", Icons.AutoMirrored.Outlined.StickyNote2, Modifier.weight(1f)) { nav.navigate(Routes.NOTES) }
                     ToolChip("Senhas", Icons.Outlined.Key, Modifier.weight(1f)) { nav.navigate(Routes.PASSWORDS) }
                     ToolChip("Navegador", Icons.Outlined.Language, Modifier.weight(1f)) { nav.navigate(Routes.BROWSER) }
-                    ToolChip("Apps", Icons.Outlined.Apps, Modifier.weight(1f)) { nav.navigate(Routes.APPS) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToolChip(if (vault.isDecoy) "Apps" else "Cofre de apps", Icons.Outlined.Apps, Modifier.weight(1f)) { nav.navigate(Routes.APPS) }
+                    ToolChip("Arquivos", Icons.Outlined.FolderOpen, Modifier.weight(1f)) { nav.navigate(Routes.FILES) }
                 }
             }
             val recent = live.sortedByDescending { it.addedAt }.take(12)

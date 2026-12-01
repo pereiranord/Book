@@ -10,12 +10,12 @@ import com.pereiranord.book.core.crypto.unb64
 import java.security.MessageDigest
 
 /** Aparências possíveis do ícone. Exatamente uma fica ativa (o app nunca fica sem como abrir). */
-enum class DisguiseOption(val alias: String, val label: String, val description: String, val icon: Int) {
-    DEFAULT("launcher.Default", "Book", "Ícone e nome normais", R.mipmap.ic_launcher),
-    CALCULATOR("launcher.Calculator", "Calculadora", "Abre uma calculadora que funciona. Digite o seu código e toque em = para entrar no Book.", R.mipmap.ic_disguise_calc),
-    NOTES("launcher.Notes", "Notas rápidas", "Ícone de bloco de notas; abre direto a tela de bloqueio do Book.", R.mipmap.ic_disguise_notes),
-    WEATHER("launcher.Weather", "Clima", "Ícone de previsão do tempo; abre direto a tela de bloqueio do Book.", R.mipmap.ic_disguise_weather),
-    TOOLS("launcher.Tools", "Ferramentas", "Ícone de chave inglesa; abre direto a tela de bloqueio do Book.", R.mipmap.ic_disguise_tools),
+enum class DisguiseOption(val alias: String, val label: String, val description: String, val icon: Int, val fg: Int, val bg: Long) {
+    DEFAULT("launcher.Default", "Book", "Ícone e nome normais", R.mipmap.ic_launcher, R.drawable.ic_launcher_foreground, 0xFF0B0F17),
+    CALCULATOR("launcher.Calculator", "Calculadora", "Abre uma calculadora que funciona. Digite o seu código e toque em = para entrar no Book.", R.mipmap.ic_disguise_calc, R.drawable.ic_disguise_calc_fg, 0xFF263238),
+    NOTES("launcher.Notes", "Notas rápidas", "Ícone de bloco de notas; abre direto a tela de bloqueio do Book.", R.mipmap.ic_disguise_notes, R.drawable.ic_disguise_notes_fg, 0xFFF9A825),
+    WEATHER("launcher.Weather", "Clima", "Ícone de previsão do tempo; abre direto a tela de bloqueio do Book.", R.mipmap.ic_disguise_weather, R.drawable.ic_disguise_weather_fg, 0xFF1E88E5),
+    TOOLS("launcher.Tools", "Ferramentas", "Ícone de chave inglesa; abre direto a tela de bloqueio do Book.", R.mipmap.ic_disguise_tools, R.drawable.ic_disguise_tools_fg, 0xFF546E7A),
 }
 
 /**

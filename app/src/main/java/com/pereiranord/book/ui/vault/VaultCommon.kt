@@ -52,6 +52,11 @@ object Routes {
     const val PASSWORD_EDIT = "password/{id}"
     const val BROWSER = "browser"
     const val APPS = "apps"
+    const val DECOY = "decoy"
+    const val INTRUDERS = "intruders"
+    const val DISGUISE = "disguise"
+    const val BACKUP = "backup"
+    const val FILES = "files"
 
     fun note(id: String) = "note/$id"
     fun passwordEdit(id: String) = "password/$id"
