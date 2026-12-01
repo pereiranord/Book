@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- O Book só administra o PERFIL DE TRABALHO que ele mesmo cria (a pasta segura). -->
-<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-policies />
+<!-- Políticas que o Book usa como administrador do cofre de apps (perfil de trabalho):
+     force-lock: trancar o cofre de apps e tirar a chave dele da memória ao sair;
+     wipe-data: apagar o cofre de apps quando você pedir. Não atinge o resto do celular. -->
+<device-admin>
+    <uses-policies>
+        <force-lock />
+        <wipe-data />
+    </uses-policies>
 </device-admin>
