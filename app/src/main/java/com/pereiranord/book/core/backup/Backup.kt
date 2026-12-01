@@ -91,9 +91,13 @@ object Backup {
         else -> null
     }
 
+    /** Argon2id no app; os testes trocam por uma derivação rápida. */
+    internal var hasher: com.pereiranord.book.core.crypto.PasswordHasher = Argon2Hasher()
+    internal var kdfParams = KdfParams()
+
     private fun deriveKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray {
         val bytes = String(password).toByteArray(Charsets.UTF_8)
-        try { return Argon2Hasher().derive(bytes, salt, kdf) } finally { bytes.wipe() }
+        try { return hasher.derive(bytes, salt, kdf) } finally { bytes.wipe() }
     }
 
     // ===================== Exportar =====================
@@ -118,16 +122,27 @@ object Backup {
     }
 
     private fun writeBackup(context: Context, vault: Vault, password: CharArray, target: Uri, settings: AppSettings): Int {
+        val s = settings.value
+        val settingsMap = mapOf(
+            "sessionMinutes" to s.sessionMinutes.toString(), "autoLockSeconds" to s.autoLockSeconds.toString(),
+            "trashDays" to s.trashDays.toString(), "gridColumns" to s.gridColumns.toString(),
+            "listView" to s.listView.toString(), "sort" to s.sort.name,
+        )
+        val raw = context.contentResolver.openOutputStream(target, "w") ?: error("Não foi possível criar o arquivo")
+        return raw.use { encode(it, vault, password, settingsMap) }
+    }
+
+    /** Escreve o backup completo em [out] (formato descrito no topo). */
+    internal fun encode(out0: OutputStream, vault: Vault, password: CharArray, settingsMap: Map<String, String>): Int {
         val idx = vault.index.value
         val items = idx.live
         val total = items.sumOf { it.size }.coerceAtLeast(1)
         val salt = Rand.bytes(16)
-        val kdf = KdfParams()
+        val kdf = kdfParams
         val header = json.encodeToString(Header(salt = salt.b64(), kdf = kdf, createdAt = System.currentTimeMillis(), app = BuildConfig.VERSION_NAME)).toByteArray()
         _state.value = State.Running(false, 0, total, "Protegendo a senha…")
         val key = deriveKey(password, salt, kdf)
-        val raw = context.contentResolver.openOutputStream(target, "w") ?: error("Não foi possível criar o arquivo")
-        raw.use { out0 ->
+        run {
             val out = BufferedOutputStream(out0, 256 * 1024)
             DataOutputStream(out).apply { write(MAGIC); writeInt(header.size); write(header); flush() }
             val enc = StreamCipher(key).encrypting(NonClosing(out), header)
@@ -137,12 +152,6 @@ object Backup {
                     zip.setLevel(Deflater.DEFAULT_COMPRESSION)
                     zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray(Charsets.UTF_8)); zip.closeEntry()
                 }
-                val s = settings.value
-                val settingsMap = mapOf(
-                    "sessionMinutes" to s.sessionMinutes.toString(), "autoLockSeconds" to s.autoLockSeconds.toString(),
-                    "trashDays" to s.trashDays.toString(), "gridColumns" to s.gridColumns.toString(),
-                    "listView" to s.listView.toString(), "sort" to s.sort.name,
-                )
                 putText("manifest.json", json.encodeToString(Manifest(createdAt = System.currentTimeMillis(), items = items, albums = idx.albums, settings = settingsMap)))
                 putText("docs/notes.json", json.encodeToString(vault.notes.value.value))
                 putText("docs/passwords.json", json.encodeToString(vault.passwords.value.value))
@@ -202,8 +211,8 @@ object Backup {
         }
     }
 
-    private class WrongPassword : Exception()
-    private class NotABackup : Exception()
+    internal class WrongPassword : Exception()
+    internal class NotABackup : Exception()
 
     private fun sizeOf(context: Context, uri: Uri): Long = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L } ?: 0L
@@ -211,10 +220,20 @@ object Backup {
 
     private fun readBackup(context: Context, vault: Vault, password: CharArray, source: Uri, settings: AppSettings): Int {
         val total = sizeOf(context, source).coerceAtLeast(1)
+        val raw = context.contentResolver.openInputStream(source) ?: error("Não foi possível abrir o arquivo")
+        val (count, settingsMap) = raw.use { decode(it, total, vault, password) }
+        applySettings(settings, settingsMap)
+        return count
+    }
+
+    /**
+     * Lê e restaura um backup de [r0] dentro de [vault]. Devolve quantos arquivos entraram e as
+     * configurações guardadas. Em qualquer erro, apaga o que já tinha gravado (nada muda).
+     */
+    internal fun decode(r0: InputStream, total: Long, vault: Vault, password: CharArray): Pair<Int, Map<String, String>> {
         val written = mutableListOf<String>()
         try {
-            val raw = context.contentResolver.openInputStream(source) ?: error("Não foi possível abrir o arquivo")
-            raw.use { r0 ->
+            run {
                 val counting = Counting(BufferedInputStream(r0, 256 * 1024))
                 val din = DataInputStream(counting)
                 val magic = ByteArray(MAGIC.size)
@@ -284,8 +303,7 @@ object Backup {
                         }
                     }
                 }
-                applySettings(settings, manifest.settings)
-                return newItems.size
+                return newItems.size to manifest.settings
             }
         } catch (e: Throwable) {
             // Falhou no meio: apaga o que já tinha sido gravado (o cofre fica como estava).

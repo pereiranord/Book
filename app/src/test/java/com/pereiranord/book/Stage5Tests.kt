@@ -90,3 +90,66 @@ class CalculatorTest {
         assertNull(Disguise.codeProblem("2580"))
     }
 }
+
+class BackupRoundTripTest {
+    private fun newVault(): com.pereiranord.book.core.vault.Vault {
+        val dir = Files.createTempDirectory("book-bk").toFile().apply { deleteOnExit() }
+        return com.pereiranord.book.core.vault.Vault(com.pereiranord.book.core.crypto.Rand.hex(8), dir, com.pereiranord.book.core.crypto.Rand.bytes(32)).also { it.load() }
+    }
+
+    private fun withItem(v: com.pereiranord.book.core.vault.Vault, content: ByteArray): String = kotlinx.coroutines.runBlocking {
+        val id = com.pereiranord.book.core.crypto.Rand.hex(16)
+        v.openBlobWriter(id).use { it.write(content) }
+        v.commitBlob(id)
+        v.writeThumb(id, byteArrayOf(1, 2, 3))
+        v.update { it.copy(items = it.items + com.pereiranord.book.core.vault.VaultItem(id, "foto.jpg", "image/jpeg", com.pereiranord.book.core.vault.ItemKind.PHOTO, content.size.toLong(), 1L, hasThumb = true)) }
+        v.notes.update { it.copy(notes = it.notes + com.pereiranord.book.core.vault.Note("n1", "Título", "corpo", 0, false, 1, 1)) }
+        id
+    }
+
+    private fun setup() {
+        com.pereiranord.book.core.backup.Backup.hasher = FastHasher()
+        com.pereiranord.book.core.backup.Backup.kdfParams = KdfParams(1, 8, 1)
+    }
+
+    @Test fun exportThenRestoreIntoAnotherVault() {
+        setup()
+        val src = newVault()
+        val content = ByteArray(700_000) { (it % 251).toByte() }
+        withItem(src, content)
+        val out = java.io.ByteArrayOutputStream()
+        com.pereiranord.book.core.backup.Backup.encode(out, src, "senha-do-backup".toCharArray(), mapOf("gridColumns" to "4"))
+        val bytes = out.toByteArray()
+        // Nada do conteúdo aparece em claro no arquivo.
+        assert(String(bytes, Charsets.ISO_8859_1).indexOf("manifest.json") < 0)
+
+        val dst = newVault()
+        val (n, settings) = com.pereiranord.book.core.backup.Backup.decode(java.io.ByteArrayInputStream(bytes), bytes.size.toLong(), dst, "senha-do-backup".toCharArray())
+        assertEquals(1, n)
+        assertEquals("4", settings["gridColumns"])
+        val item = dst.index.value.items.single()
+        assertEquals(content.toList(), dst.openBlobStream(item.id).readBytes().toList())
+        assertEquals(listOf<Byte>(1, 2, 3), dst.readThumb(item.id)!!.toList())
+        assertEquals("Título", dst.notes.value.value.notes.single().title)
+    }
+
+    @Test fun wrongPasswordOrTamperingChangesNothing() {
+        setup()
+        val src = newVault()
+        withItem(src, ByteArray(300_000) { 7 })
+        val out = java.io.ByteArrayOutputStream()
+        com.pereiranord.book.core.backup.Backup.encode(out, src, "certa123".toCharArray(), emptyMap())
+        val bytes = out.toByteArray()
+
+        val dst = newVault()
+        val wrong = runCatching { com.pereiranord.book.core.backup.Backup.decode(java.io.ByteArrayInputStream(bytes), bytes.size.toLong(), dst, "errada123".toCharArray()) }
+        assert(wrong.exceptionOrNull() is com.pereiranord.book.core.backup.Backup.WrongPassword)
+        assertEquals(0, dst.index.value.items.size)
+
+        val tampered = bytes.copyOf().also { it[it.size / 2] = (it[it.size / 2].toInt() xor 1).toByte() }
+        val bad = runCatching { com.pereiranord.book.core.backup.Backup.decode(java.io.ByteArrayInputStream(tampered), tampered.size.toLong(), dst, "certa123".toCharArray()) }
+        assert(bad.isFailure)
+        assertEquals(0, dst.index.value.items.size)
+        assertEquals(0, File(dst.dir, "f").listFiles()!!.size)
+    }
+}

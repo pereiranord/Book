@@ -188,14 +188,14 @@ fun IntrudersScreen(nav: NavHostController) {
 
     SettingsPage("Segurança e intrusos", nav) {
         Section("Foto do intruso") {
+            fun toggle(on: Boolean) {
+                if (!on) { Intruders.disarm(context); armed = false }
+                else if (hasCam()) scope.launch { Intruders.arm(context, vault); armed = true }
+                else { Session.beginExternal(2 * 60_000L); camLauncher.launch(Manifest.permission.CAMERA) }
+            }
             SettingRow(Icons.Outlined.CameraAlt, "Fotografar quem erra a senha", if (armed) "Ativo: câmera frontal, sem som e sem prévia" else "Desativado",
-                trailing = {
-                    Switch(checked = armed, onCheckedChange = { on ->
-                        if (!on) { Intruders.disarm(context); armed = false }
-                        else if (hasCam()) scope.launch { Intruders.arm(context, vault); armed = true }
-                        else { Session.beginExternal(2 * 60_000L); camLauncher.launch(Manifest.permission.CAMERA) }
-                    })
-                })
+                onClick = { toggle(!armed) },
+                trailing = { Switch(checked = armed, onCheckedChange = { toggle(it) }) })
             SettingRow(Icons.Outlined.Numbers, "Depois de", "$after tentativa(s) errada(s) seguida(s)", onClick = { dialog = true })
         }
         camMsg?.let { Spacer(Modifier.height(8.dp)); InfoBanner(it, warning = true) }

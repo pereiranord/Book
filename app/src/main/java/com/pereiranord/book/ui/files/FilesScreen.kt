@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -185,7 +186,7 @@ fun FilesScreen(nav: NavHostController) {
         },
         bottomBar = {
             if (selected.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().background(BookColors.Surface).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(BookColors.Surface).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${selected.size} selecionado(s)", style = MaterialTheme.typography.bodyLarge)
                         Text("${Fmt.bytes(selectedSize)} serão liberados", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
