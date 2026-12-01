@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.4.0, com as etapas 1 a 4 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs e pasta segura.**
+**Versão atual: 0.5.0, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
 
 ## O que já funciona
 
@@ -101,6 +101,47 @@ Fica em **Cofre de dados** no painel inicial. Tudo é guardado criptografado den
   - eles congelam na hora quando você tranca o Book, e sozinhos no fim da sessão de 1 hora; ao reiniciar o celular, começam congelados;
   - na primeira instalação na pasta, o Android pede para permitir que o Book da pasta instale apps, e fecha o Book uma vez (é normal).
 
+### Etapa 5 – Ambiente privado e recursos de privacidade (0.5.0)
+
+#### Cofre de aplicativos (ambiente privado)
+Um segundo espaço do Android, só seu, administrado pelo Book (tecnicamente, um perfil de trabalho
+— a mesma base que a Pasta Segura da Samsung usa por baixo, via Knox).
+- Apps instalados nele têm **dados, contas, arquivos e configurações próprios**, separados do celular (dá para usar outra conta no mesmo app).
+- **Tela inicial própria dentro do Book**: os apps do ambiente só abrem por ali.
+- **Senha própria** (pedida pelo próprio Android; usa biometria se o aparelho permitir).
+- **Tranca sozinho ao sair**, sem precisar do cadeado: tela inicial, outro app, recentes, tela apagada, fim da sessão ou Book trancado por qualquer motivo.
+- Trancado, os apps ficam **escondidos** (o Android os trata como não instalados: somem do launcher e dos recentes e não abrem por atalho), os processos são **encerrados** e, com a senha própria, a **chave que descriptografa os dados do ambiente sai da memória**.
+- Ao reiniciar o celular, começa trancado.
+
+Por que antes só sumia no cadeado: o Book só congelava a pasta quando o motivo do bloqueio não era
+"saiu do app" (para não fechar o app recém-aberto) e, com o Book em segundo plano, o Android não
+deixava enviar o comando (era uma tela). Agora há um canal de controle que funciona em segundo plano
+e um vigia que percebe quando você sai do ambiente.
+
+#### Cofre falso
+Uma segunda senha (do mesmo tipo da principal) abre um cofre de fachada, completo e independente, que
+não mostra nada do verdadeiro. O arquivo de chaves sempre tem espaços reservados com dados
+aleatórios, então não dá para saber se existe um cofre falso.
+
+#### Segurança e intrusos
+Depois de N tentativas erradas, foto pela câmera frontal (sem som e sem prévia), com data, hora e
+número de erros. O registro é trancado com chave pública na hora; só o cofre verdadeiro abre.
+
+#### Disfarce do aplicativo
+Ícone e nome discretos (Calculadora, Notas rápidas, Clima, Ferramentas). A **Calculadora funciona de
+verdade** e só abre o Book com o código secreto + "=". Sempre fica um ícone para abrir o app.
+
+#### Backup e restauração
+Um arquivo único com arquivos, notas, senhas, favoritos e configurações, protegido por uma senha só
+do backup (Argon2id + AES-256-GCM em blocos). Restaurar soma ao cofre aberto; com senha errada ou
+arquivo alterado, nada muda.
+
+#### Gerenciador de arquivos
+Categorias (imagens, vídeos, áudios, documentos, outros), pesquisa e espaço ocupado. Encontra arquivos
+**idênticos** (mesmo SHA-256), mesmo com nomes diferentes; agrupa, mostra nome, tamanho, formato, pasta
+e data, deixa pré-visualizar fotos, vídeos e áudios, seleciona em lote mantendo uma cópia principal
+(prefere a da câmera) e só apaga depois da sua confirmação.
+
 ### Atualização
 Em Configurações → **Procurar atualização**. Veja a seção de releases abaixo.
 
@@ -118,7 +159,11 @@ Em Configurações → **Procurar atualização**. Veja a seção de releases ab
 | DOCX/XLSX | XML sem DTD/entidades externas (anti-XXE), limites contra *zip bomb* e caminhos `../` |
 | Notas, senhas, navegador | Um documento AES-256-GCM por recurso, com subchave HKDF própria e gravação atômica |
 | Downloads do navegador | Só HTTPS (inclusive redirecionamentos); criptografados em fluxo, direto no cofre |
-| Pasta segura | Comandos assinados com HMAC-SHA256 (segredo guardado no cofre), horário de no máximo 5 min e nonce único; APKs entregues por links de uso único que expiram em 10 min |
+| Cofre de apps | Perfil de trabalho administrado pelo Book; comandos assinados com HMAC-SHA256 (horário de 5 min, nonce único); canal de controle alcançável só pelo próprio Book (permissão de URI + conferência do app chamador); ao trancar: apps escondidos e encerrados e, com senha própria, chave do perfil fora da memória (`lockNow(FLAG_EVICT_CREDENTIAL_ENCRYPTION_KEY)`) |
+| Cofre falso | Slot oculto entre slots preenchidos com lixo aleatório do mesmo tamanho; chave e pasta próprias |
+| Foto do intruso | ECIES P-256 + AES-GCM (Tink): gravada com a chave pública; a privada fica no cofre verdadeiro |
+| Disfarce | Código da calculadora guardado como hash com sal (20 mil rodadas de SHA-256) |
+| Backup | Argon2id (senha do backup) + AES-256-GCM em blocos de 256 KB, cabeçalho autenticado |
 
 **Limitações** (também explicadas dentro do app):
 - celular com root ou malware pode capturar a tela ou o que é digitado;
@@ -129,9 +174,14 @@ Em Configurações → **Procurar atualização**. Veja a seção de releases ab
 - durante uma gravação de áudio em segundo plano, a chave do cofre fica na memória até a gravação terminar;
 - navegador: enquanto ele está aberto, o motor do Android (WebView) guarda cookies e cache em claro na área privada do app; o Book apaga ao fechar (ou na próxima abertura, se o app foi fechado à força);
 - navegador com "guardar logins": os cookies voltam sem os atributos originais (validade, domínio), então alguns sites podem pedir login de novo;
-- pasta segura: os dados dos apps clonados são protegidos pela criptografia do próprio Android (como qualquer app), não pela do Book;
-- pasta segura: ao sair do app com a pasta liberada, os apps dela continuam liberados até o fim da sessão (trancando pelo botão, congelam na hora);
-- pasta segura: remover um app do sistema da pasta apaga os dados dele e o esconde (o Android não deixa desinstalar só na pasta sem mexer no celular principal);
+- cofre de apps: os dados dos apps são protegidos pela criptografia do próprio Android (a do perfil); com a senha própria do cofre de apps, a chave sai da memória ao trancar. Sem ela, os apps somem e são encerrados, mas a chave do perfil continua carregada enquanto o celular está ligado;
+- cofre de apps: detectar a saída exige o "Acesso ao uso"; o vigia roda como serviço com notificação discreta enquanto o ambiente está aberto;
+- cofre de apps: enquanto ele está aberto, os apps aparecem na aba "Trabalho" do launcher do celular (trancado, somem); o Android pode mostrar a aba vazia em alguns launchers;
+- cofre de apps: trancado, os apps não rodam, então não recebem notificações até você abrir o ambiente de novo;
+- cofre de apps: remover um app do sistema apaga os dados dele e o esconde (o Android não deixa desinstalar só no ambiente sem mexer no celular principal);
+- cofre de apps criado na 0.4.0: a função "tirar a chave da memória" só passa a valer depois de reiniciar o celular uma vez (o Android recarrega as permissões do administrador no boot);
+- foto do intruso: só com a tela do Book aberta e com permissão de câmera; o Android não deixa fotografar em segundo plano;
+- disfarce: em Configurações do Android → Apps, o nome real continua aparecendo; alguns launchers levam alguns segundos para trocar o ícone;
 - sem a senha e sem o código de recuperação, não há como recuperar nada.
 
 ## Releases e atualização pelo app

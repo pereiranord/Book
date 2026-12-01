@@ -379,7 +379,8 @@ private fun Thumb(f: FoundFile, modifier: Modifier) {
         when (f.category) {
             FileCategory.IMAGE -> AsyncImage(model = File(f.path), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             FileCategory.VIDEO -> {
-                val bmp by produceState<ImageBitmap?>(null, f.path) { value = withContext(Dispatchers.IO) { videoThumb(f.path) } }
+                var bmp by remember(f.path) { mutableStateOf<ImageBitmap?>(null) }
+                LaunchedEffect(f.path) { bmp = withContext(Dispatchers.IO) { videoThumb(f.path) } }
                 bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Icon(Icons.Outlined.Movie, null, tint = BookColors.TextMuted)
             }
             else -> Icon(iconFor(f.category), null, tint = BookColors.TextMuted)

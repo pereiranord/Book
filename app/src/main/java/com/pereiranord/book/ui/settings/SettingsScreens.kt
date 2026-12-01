@@ -155,6 +155,7 @@ fun SettingsScreen(nav: NavHostController) {
     val vault = LocalVault.current
     val context = LocalContext.current
     val s by app.settings.state.collectAsState()
+    val vaultIndex by vault.index.collectAsState()
     var bioOn by remember { mutableStateOf(app.auth.biometricEnabled()) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var bioMsg by remember { mutableStateOf<String?>(null) }
@@ -163,7 +164,7 @@ fun SettingsScreen(nav: NavHostController) {
     SettingsPage("Configurações", nav) {
         if (!vault.isDecoy) Section("Privacidade") {
             SettingRow(Icons.Outlined.Security, "Cofre de aplicativos", "Ambiente privado com apps, contas e dados próprios", onClick = { nav.navigate(Routes.APPS) })
-            SettingRow(Icons.Outlined.TheaterComedy, "Cofre falso", if (vault.index.value.slots?.decoy != null) "Ativo: outra senha abre um cofre de fachada" else "Desativado", onClick = { nav.navigate(Routes.DECOY) })
+            SettingRow(Icons.Outlined.TheaterComedy, "Cofre falso", if (vaultIndex.slots?.decoy != null) "Ativo: outra senha abre um cofre de fachada" else "Desativado", onClick = { nav.navigate(Routes.DECOY) })
             SettingRow(Icons.Outlined.PhotoCamera, "Segurança e intrusos", if (com.pereiranord.book.core.security.Intruders.isArmed(context)) "Foto do intruso ativa" else "Foto do intruso desativada", onClick = { nav.navigate(Routes.INTRUDERS) })
             SettingRow(Icons.Outlined.Masks, "Disfarce do aplicativo", com.pereiranord.book.core.disguise.Disguise.current(context).label, onClick = { nav.navigate(Routes.DISGUISE) })
             SettingRow(Icons.Outlined.Backup, "Backup e restauração", "Arquivo criptografado com senha própria", onClick = { nav.navigate(Routes.BACKUP) })
@@ -449,10 +450,14 @@ fun SecurityInfoScreen(nav: NavHostController) {
                 "O navegador só abre HTTPS, recusa certificado inválido, bloqueia rastreadores e manda downloads direto para o cofre, criptografados enquanto baixam.",
         )
         InfoBlock(
-            Icons.Outlined.Lock, "Pasta segura",
-            "É um perfil de trabalho do Android administrado pelo Book. Os comandos do Book para a pasta são assinados (HMAC-SHA256) com um segredo guardado no cofre, " +
-                "valem por no máximo 5 minutos e não podem ser repetidos. Os apps da pasta ficam congelados e só são liberados com o cofre aberto. " +
-                "APKs do cofre vão para a pasta por um link de uso único, sem cópia em claro no disco.",
+            Icons.Outlined.Lock, "Cofre de aplicativos",
+            "Um perfil de trabalho do Android administrado pelo Book (a mesma base da Pasta Segura da Samsung). Os comandos do Book são assinados (HMAC-SHA256) e não podem ser repetidos. " +
+                "Ao sair do ambiente, por qualquer motivo, os apps são escondidos e encerrados e, com a senha própria do cofre de apps, a chave que descriptografa os dados dele sai da memória.",
+        )
+        InfoBlock(
+            Icons.Outlined.Key, "Cofre falso, intrusos, disfarce e backup",
+            "O cofre falso fica num espaço reservado entre outros preenchidos com dados aleatórios. As fotos de intrusos são trancadas com chave pública (só o cofre verdadeiro abre). " +
+                "O código da calculadora é guardado como hash. O backup usa Argon2id + AES-256-GCM com uma senha só dele, que nunca é gravada.",
         )
         Text("Limitações (riscos que ainda existem)", style = MaterialTheme.typography.titleSmall, color = BookColors.Warning, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
         listOf(
@@ -465,8 +470,9 @@ fun SecurityInfoScreen(nav: NavHostController) {
             "Gravação de áudio em segundo plano mantém a chave do cofre na memória até a gravação terminar.",
             "Navegador: enquanto está aberto, o motor do Android (WebView) guarda cookies e cache em claro na área privada do app. O Book apaga tudo ao fechar.",
             "Navegador com \"guardar logins\": alguns sites podem pedir login de novo, porque os cookies voltam sem todos os detalhes originais.",
-            "Pasta segura: os dados dos apps clonados são protegidos pela criptografia do Android (como qualquer app), não pela do Book.",
-            "Pasta segura: saindo do app com a pasta liberada, os apps dela ficam liberados até o fim da sessão. Use \"Trancar agora\" para congelar na hora.",
+            "Cofre de apps: os dados dos apps são protegidos pela criptografia do Android (a do perfil). Sem a senha própria dele, a chave do perfil continua carregada enquanto o celular está ligado.",
+            "Cofre de apps: com ele aberto, os apps aparecem na aba \"Trabalho\" do launcher; trancado, somem. Trancado, os apps não recebem notificações.",
+            "Foto do intruso: só funciona com a tela do Book aberta e com permissão de câmera.",
             "Esquecendo senha e código de recuperação, não há como recuperar nada.",
         ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp)) }
     }

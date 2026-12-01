@@ -175,7 +175,8 @@ fun IntrudersScreen(nav: NavHostController) {
     var viewing by remember { mutableStateOf<Intruders.Event?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var camMsg by remember { mutableStateOf<String?>(null) }
-    val events by produceState(emptyList<Intruders.Event>(), refresh) { value = withContext(Dispatchers.IO) { Intruders.list(context, vault) } }
+    var events by remember { mutableStateOf(emptyList<Intruders.Event>()) }
+    LaunchedEffect(refresh) { events = withContext(Dispatchers.IO) { Intruders.list(context, vault) } }
 
     fun hasCam() = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
