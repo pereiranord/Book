@@ -151,6 +151,15 @@ object FolderClient {
         FolderState(it.getStringArrayList(FolderProtocol.EXTRA_MANAGED)?.toSet().orEmpty(), it.getBoolean(FolderProtocol.EXTRA_SEPARATE_LOCK), it.getBoolean(FolderProtocol.EXTRA_OPEN))
     }
 
+    /** Confirma à pasta que o vigia está ativo: ela pode ficar aberta até [until] (fim da sessão). */
+    fun confirmOpen(c: Context, until: Long) {
+        val app = c.applicationContext
+        thread(name = "book-env-confirm") {
+            val uri = controlUri(app) ?: return@thread
+            runCatching { app.contentResolver.call(uri, FolderControlProvider.METHOD_CONFIRM, until.toString(), null) }
+        }
+    }
+
     @Volatile private var lastLock = 0L
 
     /**

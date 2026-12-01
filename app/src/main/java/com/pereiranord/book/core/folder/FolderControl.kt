@@ -35,6 +35,12 @@ class FolderControlProvider : ContentProvider() {
             return when (method) {
                 METHOD_LOCK -> { FolderAgent.lockEnvironment(c); Bundle().apply { putBoolean("ok", true) } }
                 METHOD_STATE -> FolderAgent.state(c)
+                // O Book voltou e está vigiando: o ambiente pode ficar aberto até o fim da sessão.
+                METHOD_CONFIRM -> {
+                    val until = arg?.toLongOrNull() ?: 0L
+                    if (FolderAgent.isOpen(c) && until > System.currentTimeMillis()) FolderAgent.scheduleFreeze(c, until)
+                    Bundle().apply { putBoolean("ok", true) }
+                }
                 else -> null
             }
         } finally {
@@ -51,6 +57,7 @@ class FolderControlProvider : ContentProvider() {
     companion object {
         const val METHOD_LOCK = "lock"
         const val METHOD_STATE = "state"
+        const val METHOD_CONFIRM = "confirm"
 
         /** Endereço do canal com o número do perfil (para o Book de fora alcançar esta pasta). */
         fun uri(c: Context): Uri = Uri.parse("content://${Process.myUid() / 100_000}@${c.packageName}.folderctl/ctl")

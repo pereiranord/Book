@@ -73,6 +73,8 @@ object Environment {
     /** O cofre de apps foi destravado: começa a vigiar. Chamar com o Book na frente. */
     fun opened(c: Context) {
         _open.value = true
+        val remaining = Session.remainingMs()
+        if (remaining > 0) FolderClient.confirmOpen(c, System.currentTimeMillis() + remaining)
         runCatching { ContextCompat.startForegroundService(c, Intent(c, EnvironmentGuard::class.java)) }
     }
 

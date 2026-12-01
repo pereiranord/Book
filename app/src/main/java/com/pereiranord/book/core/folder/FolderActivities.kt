@@ -64,6 +64,20 @@ class FolderCommandActivity : Activity() {
         super.onDestroy()
     }
 
+    private var pendingReturn = false
+
+    override fun onResume() {
+        super.onResume()
+        if (!pendingReturn) return
+        pendingReturn = false
+        val grant = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        val withGrant = Intent(FolderProtocol.ACTION_RETURN).addCategory(Intent.CATEGORY_DEFAULT)
+            .setData(FolderControlProvider.uri(this)).addFlags(grant or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(withGrant) }
+            .recoverCatching { startActivity(Intent(FolderProtocol.ACTION_RETURN).addCategory(Intent.CATEGORY_DEFAULT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        window.decorView.postDelayed({ if (!isFinishing) finish() }, 300)
+    }
+
     private fun toast(msg: String) = Toast.makeText(applicationContext, msg, Toast.LENGTH_LONG).show()
 
     private fun handle(intent: Intent?) {
@@ -90,21 +104,21 @@ class FolderCommandActivity : Activity() {
             FolderProtocol.Cmd.FREEZE -> { FolderAgent.lockEnvironment(this); finish() }
             FolderProtocol.Cmd.UNFREEZE -> {
                 // Chega aqui só depois da senha da pasta (o Android pede antes, se ela estiver trancada).
-                FolderAgent.unfreezeAll(this, until)
+                // Sem quem pediu (veio depois da tela de senha): abre só por 60 s, até o Book
+                // confirmar que voltou e está vigiando; senão tranca sozinho.
+                FolderAgent.unfreezeAll(this, if (callingActivity != null) until else System.currentTimeMillis() + 60_000L)
                 // Devolve ao Book de fora o canal de controle (permissão permanente só para ele)
                 // e o estado da pasta.
                 val grant = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                 if (callingActivity != null) {
                     setResult(RESULT_OK, Intent().setData(FolderControlProvider.uri(this)).addFlags(grant).putExtras(FolderAgent.state(this)))
+                    finish()
                 } else {
                     // Chegou depois da tela de senha da pasta (o Android reabre o comando sem
                     // quem pediu): traz o Book de volta para a frente, já com o canal de controle.
-                    runCatching {
-                        startActivity(Intent(FolderProtocol.ACTION_RETURN).addCategory(Intent.CATEGORY_DEFAULT)
-                            .setData(FolderControlProvider.uri(this)).addFlags(grant or Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
+                    // Espera esta tela ficar visível (o Android não deixa abrir outra antes).
+                    pendingReturn = true
                 }
-                finish()
             }
             FolderProtocol.Cmd.SET_LOCK -> {
                 // Tela do próprio Android para criar a senha da pasta (separada da do celular).
