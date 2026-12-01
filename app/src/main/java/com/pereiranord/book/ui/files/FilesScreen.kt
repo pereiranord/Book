@@ -93,6 +93,8 @@ import coil.compose.AsyncImage
 import com.pereiranord.book.core.files.DupGroup
 import com.pereiranord.book.core.files.FileCategory
 import com.pereiranord.book.core.files.FileScanner
+import com.pereiranord.book.core.files.MatchKind
+import androidx.compose.ui.text.style.TextAlign
 import com.pereiranord.book.core.files.FoundFile
 import com.pereiranord.book.core.session.Session
 import com.pereiranord.book.ui.components.CardShape
@@ -131,6 +133,7 @@ fun PhoneFilesScreen(nav: NavHostController) {
     var preview by remember { mutableStateOf<FoundFile?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var storage by remember { mutableStateOf(FileScanner.storage()) }
+    var matchFilter by remember { mutableStateOf<MatchKind?>(null) }
 
     val accessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         Session.endExternal(); access = FileScanner.hasAccess(context)
@@ -156,7 +159,10 @@ fun PhoneFilesScreen(nav: NavHostController) {
     fun matches(f: FoundFile) = (category == null || f.category == category) &&
         (query.isBlank() || f.name.contains(query, true) || f.folder.contains(query, true))
 
-    val groups = remember(ready, category, query) { ready?.groups.orEmpty().filter { g -> g.files.any(::matches) && (category == null || g.category == category) } }
+    val allGroups = ready?.groups.orEmpty()
+    val groups = remember(ready, category, query, matchFilter) {
+        allGroups.filter { g -> (matchFilter == null || g.kind == matchFilter) && g.files.any(::matches) && (category == null || g.category == category) }
+    }
     val files = remember(ready, category, query, sort) {
         ready?.files.orEmpty().filter(::matches).let { l ->
             when (sort) { SortBy.SIZE -> l.sortedByDescending { it.size }; SortBy.NAME -> l.sortedBy { it.name.lowercase() }; SortBy.DATE -> l.sortedByDescending { it.modified } }
@@ -164,10 +170,14 @@ fun PhoneFilesScreen(nav: NavHostController) {
     }
     val selectedSize = selected.values.sumOf { it.size }
 
-    fun selectDuplicates() {
+    /** Seleciona as cópias (nunca a principal). [onlyExact]: só os idênticos. */
+    fun selectDuplicates(onlyExact: Boolean) {
         selected.clear()
-        groups.forEach { g -> val k = keep[g.hash]; g.files.filter { it.path != k }.forEach { selected[it.path] = it } }
+        val principals = allGroups.mapNotNull { keep[it.hash] }.toSet() // um arquivo pode estar em 2 grupos
+        groups.filter { !onlyExact || it.kind == MatchKind.EXACT }.forEach { g -> g.files.filter { it.path !in principals }.forEach { selected[it.path] = it } }
     }
+
+    fun rescan() { selected.clear(); keep.clear(); FileScanner.scan(app.appScope, findDuplicates = true) }
 
     Scaffold(
         containerColor = BookColors.Background,
@@ -178,7 +188,7 @@ fun PhoneFilesScreen(nav: NavHostController) {
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
                 actions = {
                     if (access && state !is FileScanner.State.Listing && state !is FileScanner.State.Hashing) {
-                        IconButton(onClick = { selected.clear(); keep.clear(); FileScanner.scan(app.appScope, findDuplicates = true) }) { Icon(Icons.Outlined.Refresh, "Analisar de novo") }
+                        IconButton(onClick = { rescan() }) { Icon(Icons.Outlined.Refresh, "Analisar de novo") }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = BookColors.Background),
@@ -235,7 +245,8 @@ fun PhoneFilesScreen(nav: NavHostController) {
                 FileScanner.State.Idle, is FileScanner.State.Failed -> item {
                     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (s is FileScanner.State.Failed) { InfoBanner("A análise falhou: ${s.message}", warning = true); Spacer(Modifier.height(8.dp)) }
-                        Text("Analisa todas as pastas, agrupa os arquivos por tipo e encontra os que têm conteúdo idêntico (SHA-256), mesmo com nomes diferentes.",
+                        Text("Passa por todas as pastas que o Android deixa ler e procura: arquivos idênticos (mesmo conteúdo, SHA-256), fotos e vídeos parecidos " +
+                            "(a mesma imagem em outra qualidade, como cópias do WhatsApp) e arquivos com o mesmo nome e tamanho quase igual.",
                             style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = { FileScanner.scan(app.appScope, findDuplicates = true) }) { Text("Analisar armazenamento") }
@@ -243,7 +254,16 @@ fun PhoneFilesScreen(nav: NavHostController) {
                 }
                 is FileScanner.State.Listing -> item { Progress("Listando arquivos… ${s.files}", null) { FileScanner.cancel() } }
                 is FileScanner.State.Hashing -> item {
-                    Progress("Comparando conteúdo… ${Fmt.bytes(s.done)} de ${Fmt.bytes(s.total)}", s.done.toFloat() / s.total.coerceAtLeast(1)) { FileScanner.cancel() }
+                    Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).padding(16.dp)) {
+                        Text("Etapa ${s.step} de ${s.steps}: ${s.phase}", style = MaterialTheme.typography.titleSmall)
+                        Text(if (s.step == 1) "${Fmt.bytes(s.done)} de ${Fmt.bytes(s.total)} (só os arquivos de tamanho igual precisam ser comparados por conteúdo)"
+                            else if (s.step == 2) "${s.done} de ${s.total} fotos e vídeos" else "Comparando nomes…",
+                            style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+                        Text(s.current, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(progress = { (s.done.toFloat() / s.total.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = { FileScanner.cancel() }) { Text("Cancelar") }
+                    }
                 }
                 is FileScanner.State.Ready -> {}
             }
@@ -267,16 +287,31 @@ fun PhoneFilesScreen(nav: NavHostController) {
                     val wasted = groups.sumOf { it.wasted }
                     item {
                         Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).padding(16.dp)) {
-                            Text(if (groups.isEmpty()) "Nenhum arquivo repetido encontrado" else "${groups.size} grupo(s) de arquivos idênticos",
+                            Text(if (allGroups.isEmpty()) "Nenhum arquivo repetido encontrado" else "${allGroups.size} grupo(s) de arquivos repetidos",
                                 style = MaterialTheme.typography.titleSmall)
+                            Text("Analisados: todos os ${ready.files.size} arquivos (${Fmt.bytes(ready.files.sumOf { it.size })}). Lidos por inteiro: ${Fmt.bytes(ready.readFully)} — " +
+                                "o resto foi comparado por tamanho, miniatura e nome. O \"usado\" do armazenamento também conta sistema, apps e dados de apps, que não são arquivos.",
+                                style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+                            MatchKind.entries.forEach { mk ->
+                                val list = allGroups.filter { it.kind == mk }
+                                if (list.isNotEmpty()) Text("• ${mk.label}: ${list.size} grupo(s) · ${Fmt.bytes(list.sumOf { it.wasted })}", style = MaterialTheme.typography.bodySmall)
+                            }
                             if (groups.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
                                 Text("${Fmt.bytes(wasted)} podem ser liberados mantendo uma cópia de cada", style = MaterialTheme.typography.bodySmall, color = BookColors.BlueSoft)
                                 Spacer(Modifier.height(8.dp))
-                                OutlinedButton(onClick = { selectDuplicates() }) { Text("Selecionar duplicados (manter 1 de cada)") }
+                                Button(onClick = { selectDuplicates(onlyExact = true) }, modifier = Modifier.fillMaxWidth()) { Text("Selecionar só os idênticos") }
+                                OutlinedButton(onClick = { selectDuplicates(onlyExact = false) }, modifier = Modifier.fillMaxWidth()) { Text("Selecionar todos (inclui parecidos)") }
                             }
-                            OutlinedButton(onClick = { selected.clear(); keep.clear(); FileScanner.scan(app.appScope, findDuplicates = true) }, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { rescan() }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Analisar de novo")
                             }
+                        }
+                    }
+                    item {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = matchFilter == null, onClick = { matchFilter = null }, label = { Text("Todos os tipos") })
+                            MatchKind.entries.forEach { mk -> FilterChip(selected = matchFilter == mk, onClick = { matchFilter = if (matchFilter == mk) null else mk }, label = { Text(mk.label) }) }
                         }
                     }
                     items(groups, key = { it.hash }) { g ->
@@ -303,24 +338,32 @@ fun PhoneFilesScreen(nav: NavHostController) {
 
     if (confirmDelete) {
         // Garante que nenhum grupo fica sem cópia (a principal nunca é apagada).
-        val safe = selected.values.filter { f -> ready?.groups?.firstOrNull { g -> g.files.any { it.path == f.path } }?.let { keep[it.hash] != f.path } ?: true }
+        val principals = allGroups.mapNotNull { keep[it.hash] }.toSet()
+        val safe = selected.values.filter { it.path !in principals }
         AlertDialog(
             onDismissRequest = { confirmDelete = false }, containerColor = BookColors.SurfaceHigh,
-            title = { Text("Excluir ${safe.size} arquivo(s)?") },
-            text = { Text("Os arquivos serão apagados do armazenamento do celular (não vão para a lixeira do Book) e ${Fmt.bytes(safe.sumOf { it.size })} serão liberados. Isso não pode ser desfeito.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    scope.launch {
-                        val gone = withContext(Dispatchers.IO) { FileScanner.delete(context, safe) }
-                        gone.forEach { selected.remove(it.path) }
-                        storage = FileScanner.storage()
-                        val failed = safe.size - gone.size
-                        snackbar.showSnackbar("${gone.size} apagado(s) · ${Fmt.bytes(gone.sumOf { it.size })} liberados" + if (failed > 0) " · $failed não puderam ser apagados" else "")
+            title = { Text("Excluir ${safe.size} arquivo(s) do celular?", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+            text = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Os arquivos são apagados do armazenamento do celular (não vão para a lixeira do Book) e ${Fmt.bytes(safe.sumOf { it.size })} são liberados. Isso não pode ser desfeito.",
+                        textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(onClick = {
+                        confirmDelete = false
+                        scope.launch {
+                            val gone = withContext(Dispatchers.IO) { FileScanner.delete(context, safe) }
+                            gone.forEach { selected.remove(it.path) }
+                            storage = FileScanner.storage()
+                            val failed = safe.size - gone.size
+                            snackbar.showSnackbar("${gone.size} apagado(s) · ${Fmt.bytes(gone.sumOf { it.size })} liberados" + if (failed > 0) " · $failed não puderam ser apagados" else "")
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, BookColors.Danger)) {
+                        Text("Apagar de vez", color = BookColors.Danger)
                     }
-                }) { Text("Excluir", color = BookColors.Danger) }
+                    TextButton(onClick = { confirmDelete = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+            confirmButton = {},
         )
     }
 }
@@ -340,10 +383,15 @@ private fun Progress(text: String, fraction: Float?, onCancel: () -> Unit) {
 private fun GroupCard(g: DupGroup, keepPath: String?, selected: MutableMap<String, FoundFile>, onKeep: (String) -> Unit, onPreview: (FoundFile) -> Unit) {
     Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).border(1.dp, BookColors.Outline, CardShape).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${g.files.size} cópias · ${Fmt.bytes(g.size)} cada", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            val color = when (g.kind) { MatchKind.EXACT -> BookColors.Blue; MatchKind.SIMILAR -> BookColors.Warning; MatchKind.NAME -> BookColors.TextMuted }
+            Text(g.kind.label, style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (g.kind == MatchKind.EXACT) "${g.files.size} cópias · ${Fmt.bytes(g.size)} cada" else "${g.files.size} arquivos",
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             Text("${Fmt.bytes(g.wasted)} a liberar", style = MaterialTheme.typography.labelMedium, color = BookColors.BlueSoft)
         }
-        Text("${g.category.label} · ${g.files.first().ext.uppercase().ifEmpty { "sem extensão" }}", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+        Text("${g.category.label} · ${g.files.first().ext.uppercase().ifEmpty { "sem extensão" }} · ${g.kind.explain}", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
         Spacer(Modifier.height(6.dp))
         g.files.forEach { f ->
             val principal = f.path == keepPath

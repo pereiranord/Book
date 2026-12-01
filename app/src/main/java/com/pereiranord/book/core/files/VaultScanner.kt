@@ -86,12 +86,15 @@ object VaultScanner {
         val computedSig = HashMap<String, String>()
         val exact = exactGroups(vault, items, computedSha) { done, total, name -> _state.value = State.Hashing(1, 3, "Arquivos idênticos", done, total, name) }
         val inExact = exact.flatMap { g -> g.items.map { it.id } }.toSet()
-        val similar = if (coroutineContext.isActive) similarGroups(vault, items.filter { it.id !in inExact }, computedSig) { done, total, name ->
+        // A cópia principal de cada grupo de idênticos também entra nos parecidos: assim uma cópia do
+        // WhatsApp de uma foto que tem cópia exata ainda é encontrada.
+        val reps = exact.map { suggestKeep(it, vault.index.value.albums).id }.toSet()
+        val similar = if (coroutineContext.isActive) similarGroups(vault, items.filter { it.id !in inExact || it.id in reps }, computedSig) { done, total, name ->
             _state.value = State.Hashing(2, 3, "Fotos e vídeos parecidos", done, total, name)
         } else emptyList()
         val used = inExact + similar.flatMap { g -> g.items.map { it.id } }
         _state.value = State.Hashing(3, 3, "Nomes repetidos", 0, 1, "")
-        val byName = nameGroups(items.filter { it.id !in used })
+        val byName = nameGroups(items.filter { it.id !in used }) { it.sig?.takeIf { s -> s.startsWith(SIG_VERSION) } ?: computedSig[it.id] }
         if ((computedSha.isNotEmpty() || computedSig.isNotEmpty()) && !vault.isClosed) {
             runCatching {
                 vault.update { idx ->
@@ -198,40 +201,50 @@ object VaultScanner {
         }
         progress(total, total, "")
         val groups = ArrayList<VaultDupGroup>()
+        val ctx = coroutineContext
         for (kind in listOf(ItemKind.PHOTO, ItemKind.VIDEO)) {
-            // O maior arquivo vira a referência do grupo e só entra quem é parecido com ELA. Assim não há
-            // efeito cadeia (A parecido com B e B com C não junta A e C se A e C forem diferentes).
             val list = media.filter { it.kind == kind && sigs.containsKey(it.id) }.sortedByDescending { it.size }
-            // Arrays simples: com dezenas de milhares de fotos, a comparação par a par precisa ser rápida.
             val hs = LongArray(list.size) { sigs.getValue(list[it].id)[0] }
             val vs = LongArray(list.size) { sigs.getValue(list[it].id)[1] }
             val ds = LongArray(list.size) { list[it].durationMs }
-            val photo = kind == ItemKind.PHOTO
-            val max = if (photo) PHOTO_MAX_DIST else VIDEO_MAX_DIST
-            val taken = BooleanArray(list.size)
-            for (a in list.indices) {
-                if (a % 200 == 0) {
-                    if (!coroutineContext.isActive) return groups
-                    progress(total, total, "Comparando ${a + 1} de ${list.size}")
-                }
-                if (taken[a]) continue
-                var members: ArrayList<Int>? = null
-                val ha = hs[a]; val va = vs[a]
-                for (b in a + 1 until list.size) {
-                    if (taken[b]) continue
-                    if (java.lang.Long.bitCount(ha xor hs[b]) + java.lang.Long.bitCount(va xor vs[b]) > max) continue
-                    if (!photo && kotlin.math.abs(ds[a] - ds[b]) > maxOf(1500L, maxOf(ds[a], ds[b]) / 33)) continue
-                    if (members == null) members = arrayListOf(a)
-                    members += b
-                    taken[b] = true
-                }
-                if (members != null) {
-                    val group = members.map { list[it] }
-                    groups += VaultDupGroup("sim-" + group.joinToString("-") { it.id.take(6) }, MatchKind.SIMILAR, group)
-                }
+            similarClusters(hs, vs, ds, photo = kind == ItemKind.PHOTO) { a ->
+                progress(total, total, "Comparando ${a + 1} de ${list.size}"); ctx.isActive
+            }.forEach { idx ->
+                val group = idx.map { list[it] }
+                groups += VaultDupGroup("sim-" + group.joinToString("-") { it.id.take(6) }, MatchKind.SIMILAR, group)
             }
         }
         return groups
+    }
+
+    /**
+     * Agrupa por impressão visual ([hs]/[vs]: hashes; [ds]: durações, para vídeos). A lista vem do MAIOR
+     * para o menor: o primeiro de cada grupo é a referência e só entra quem é parecido com ele. Assim
+     * não há efeito cadeia (A parecido com B e B com C não junta A e C se A e C forem diferentes).
+     * [tick] é chamado a cada 200 itens e devolve false para parar. Arrays simples: com dezenas de
+     * milhares de fotos, a comparação par a par precisa ser rápida.
+     */
+    internal fun similarClusters(hs: LongArray, vs: LongArray, ds: LongArray, photo: Boolean, tick: (Int) -> Boolean = { true }): List<IntArray> {
+        val n = hs.size
+        val max = if (photo) PHOTO_MAX_DIST else VIDEO_MAX_DIST
+        val taken = BooleanArray(n)
+        val out = ArrayList<IntArray>()
+        for (a in 0 until n) {
+            if (a % 200 == 0 && !tick(a)) return out
+            if (taken[a]) continue
+            var members: ArrayList<Int>? = null
+            val ha = hs[a]; val va = vs[a]
+            for (b in a + 1 until n) {
+                if (taken[b]) continue
+                if (java.lang.Long.bitCount(ha xor hs[b]) + java.lang.Long.bitCount(va xor vs[b]) > max) continue
+                if (!photo && kotlin.math.abs(ds[a] - ds[b]) > maxOf(1500L, maxOf(ds[a], ds[b]) / 33)) continue
+                if (members == null) members = arrayListOf(a)
+                members += b
+                taken[b] = true
+            }
+            if (members != null) { taken[a] = true; out += members.toIntArray() }
+        }
+        return out
     }
 
     /** Impressão visual de uma miniatura JPEG (ou [NO_DETAIL]); null se não der para ler. */
@@ -284,7 +297,7 @@ object VaultScanner {
         return java.lang.Long.bitCount(x[0] xor y[0]) + java.lang.Long.bitCount(x[1] xor y[1])
     }
 
-    private fun parseSig(s: String?): LongArray? {
+    internal fun parseSig(s: String?): LongArray? {
         if (s == null || !s.startsWith(SIG_VERSION) || s == NO_DETAIL) return null
         val parts = s.substring(SIG_VERSION.length).split(':')
         if (parts.size != 2) return null
@@ -348,21 +361,39 @@ object VaultScanner {
         return base.lowercase() + "." + ext
     }
 
-    internal fun nameGroups(items: List<VaultItem>): List<VaultDupGroup> {
-        val groups = ArrayList<VaultDupGroup>()
-        items.filter { it.size > 0 }.groupBy { nameKey(it.name) }.values.filter { it.size > 1 }.forEach { same ->
-            // Dentro do mesmo nome, só junta tamanhos com até 10% de diferença.
-            val sorted = same.sortedBy { it.size }
-            var cluster = mutableListOf(sorted.first())
-            fun flush() { if (cluster.size > 1) groups += VaultDupGroup("name-" + cluster.joinToString("-") { it.id.take(6) }, MatchKind.NAME, cluster.sortedByDescending { it.size }) }
-            for (i in 1 until sorted.size) {
-                val prev = cluster.last(); val cur = sorted[i]
-                if (cur.size - prev.size <= maxOf(4096L, cur.size / 10)) cluster.add(cur) else { flush(); cluster = mutableListOf(cur) }
-            }
-            flush()
+    /** Até quantos bits (de 128) fotos de mesmo nome podem diferir na impressão visual. */
+    private const val NAME_VISUAL_MAX = 32
+
+    /**
+     * Grupos de mesmo nome (sem as marcas de cópia) com tamanhos até 10% diferentes. Fotos e vídeos com
+     * impressão visual ([sig]) também precisam se parecer um pouco com o maior do grupo: assim dois
+     * "image.jpg" diferentes não viram repetidos só pelo nome.
+     */
+    internal fun <T> nameClusters(items: List<T>, name: (T) -> String, size: (T) -> Long, sig: (T) -> String? = { null }): List<List<T>> {
+        val out = ArrayList<List<T>>()
+        fun flush(cluster: List<T>) {
+            if (cluster.size < 2) return
+            val bySize = cluster.sortedByDescending(size)
+            val ref = sig(bySize.first())
+            val kept = bySize.filterIndexed { i, x -> i == 0 || (distance(ref, sig(x)) ?: 0) <= NAME_VISUAL_MAX }
+            if (kept.size > 1) out += kept
         }
-        return groups
+        items.filter { size(it) > 0 }.groupBy { nameKey(name(it)) }.values.filter { it.size > 1 }.forEach { same ->
+            val sorted = same.sortedBy(size)
+            var cluster = mutableListOf(sorted.first())
+            for (i in 1 until sorted.size) {
+                val cur = sorted[i]
+                if (size(cur) - size(cluster.last()) <= maxOf(4096L, size(cur) / 10)) cluster.add(cur) else { flush(cluster); cluster = mutableListOf(cur) }
+            }
+            flush(cluster)
+        }
+        return out
     }
+
+    internal fun nameGroups(items: List<VaultItem>, sig: (VaultItem) -> String? = { null }): List<VaultDupGroup> =
+        nameClusters(items, { it.name }, { it.size }, sig).map { c ->
+            VaultDupGroup("name-" + c.joinToString("-") { it.id.take(6) }, MatchKind.NAME, c)
+        }
 
     /** Depois de mover itens para a lixeira: tira eles dos resultados. */
     fun removed(ids: Set<String>) {

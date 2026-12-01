@@ -268,3 +268,33 @@ class SimilarSignatureTest {
         assertNull(scanner.distance(com.pereiranord.book.core.files.VaultScanner.NO_DETAIL, scanner.signature(photo(1), 120, 90)))
     }
 }
+
+class ClusterTest {
+    private val scanner = com.pereiranord.book.core.files.VaultScanner
+    private fun sig(h: Long, v: Long = 0L) = "2:" + java.lang.Long.toHexString(h) + ":" + java.lang.Long.toHexString(v)
+    private fun bits(n: Int): Long = if (n >= 64) -1L else (1L shl n) - 1
+
+    @Test fun groupsByReferenceWithoutChainEffect() {
+        // a~b (10 bits) e b~c (10 bits), mas a e c diferem 20 bits: c não entra no grupo de a.
+        val hs = longArrayOf(0L, bits(10), bits(20))
+        val groups = scanner.similarClusters(hs, LongArray(3), LongArray(3), photo = true)
+        assertEquals(listOf(listOf(0, 1)), groups.map { it.toList() })
+    }
+
+    @Test fun videosAlsoNeedTheSameDuration() {
+        val hs = longArrayOf(0L, 0L, 0L)
+        val groups = scanner.similarClusters(hs, LongArray(3), longArrayOf(60_000, 60_900, 95_000), photo = false)
+        assertEquals(listOf(listOf(0, 1)), groups.map { it.toList() })
+    }
+
+    @Test fun sameNameNeedsSimilarLookWhenBothHaveAFingerprint() {
+        data class F(val name: String, val size: Long, val sig: String?)
+        val parecida = listOf(F("image.jpg", 100_000, sig(0)), F("image (1).jpg", 101_000, sig(bits(10))))
+        val diferente = listOf(F("image.jpg", 100_000, sig(0)), F("image (1).jpg", 101_000, sig(bits(60))))
+        val semImpressao = listOf(F("boleto.jpg", 100_000, com.pereiranord.book.core.files.VaultScanner.NO_DETAIL), F("boleto (1).jpg", 101_000, sig(bits(60))))
+        fun groups(l: List<F>) = scanner.nameClusters(l, { it.name }, { it.size }, { it.sig })
+        assertEquals(1, groups(parecida).size)
+        assertEquals(0, groups(diferente).size)
+        assertEquals(1, groups(semImpressao).size)
+    }
+}

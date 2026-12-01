@@ -148,7 +148,8 @@ fun VaultFilesScreen(nav: NavHostController) {
     /** Seleciona as cópias (nunca a principal). [onlyExact]: só os idênticos. */
     fun selectDuplicates(onlyExact: Boolean) {
         selected.clear()
-        groups.filter { !onlyExact || it.kind == MatchKind.EXACT }.forEach { g -> val k = keep[g.hash]; g.items.filter { it.id != k }.forEach { selected[it.id] = it } }
+        val principals = allGroups.mapNotNull { keep[it.hash] }.toSet() // um arquivo pode estar em 2 grupos
+        groups.filter { !onlyExact || it.kind == MatchKind.EXACT }.forEach { g -> g.items.filter { it.id !in principals }.forEach { selected[it.id] = it } }
     }
 
     fun rescan() { selected.clear(); keep.clear(); VaultScanner.scan(app.appScope, vault) }
@@ -298,7 +299,8 @@ fun VaultFilesScreen(nav: NavHostController) {
     facade?.let { f -> com.pereiranord.book.ui.vault.FacadeCrashDialog(f.name) { facade = null } }
     if (confirmDelete) {
         // A cópia principal de um grupo nunca é apagada.
-        val safe = selected.values.filter { i -> groups.firstOrNull { g -> g.items.any { it.id == i.id } }?.let { keep[it.hash] != i.id } ?: true }
+        val principals = allGroups.mapNotNull { keep[it.hash] }.toSet()
+        val safe = selected.values.filter { it.id !in principals }
         val ids = safe.map { it.id }.toSet()
         fun finish(msg: String) {
             ids.forEach { selected.remove(it) }

@@ -18,6 +18,20 @@ data class Release(
 object ReleaseNotes {
     val all: List<Release> = listOf(
         Release(
+            "0.6.2", 10, "01/12/2026", "Analisador do celular igual ao do cofre",
+            added = listOf(
+                "A análise do armazenamento do celular agora também acha fotos e vídeos parecidos e arquivos de mesmo nome, além dos idênticos.",
+                "Mostra quantos arquivos e quantos GB foram analisados, com etapas, filtro por tipo e \"Analisar de novo\".",
+                "Uma foto com cópia exata E cópia do WhatsApp agora aparece nos dois grupos (antes a do WhatsApp ficava de fora).",
+            ),
+            fixed = listOf(
+                "Na análise do celular, a barra contava só os arquivos de tamanho igual e parecia parar em poucos GB.",
+                "Confirmação de exclusão do celular com botões centralizados.",
+                "\"Mesmo nome\" não junta mais duas fotos diferentes só porque têm nomes como \"image.jpg\".",
+                "Um arquivo que é o principal em algum grupo nunca é selecionado nem apagado.",
+            ),
+        ),
+        Release(
             "0.6.1", 9, "01/12/2026", "Analisador de repetidos mais completo",
             added = listOf(
                 "O analisador passa por TODOS os arquivos do cofre e mostra quanto foi analisado.",

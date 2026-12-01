@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.6.1, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
+**Versão atual: 0.6.2, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
 
 ## O que já funciona
 
@@ -147,6 +147,14 @@ criptografado, então as próximas análises são rápidas.
 
 Opcional: o mesmo analisador também pode varrer o armazenamento do celular (precisa de "Acesso a
 todos os arquivos").
+
+### 0.6.2 – Analisador do celular igual ao do cofre
+- A análise do armazenamento do celular usa os mesmos 3 métodos do cofre: **idênticos**, **parecidos** (mesma impressão visual, calculada da mesma miniatura de 480 px) e **mesmo nome**.
+- Mostra quantos arquivos e GB foram analisados. O "usado" do armazenamento também inclui sistema, apps e dados de apps, que não são arquivos, então é normal ser bem maior.
+- As impressões visuais dos arquivos do celular ficam só na memória: a lista dos seus arquivos não é gravada em lugar nenhum.
+- A cópia principal de cada grupo de idênticos também entra nos parecidos (no cofre e no celular).
+- "Mesmo nome" exige, para fotos e vídeos, que as imagens também se pareçam (até 32 de 128 bits).
+- Um arquivo que é o principal em qualquer grupo nunca é selecionado nem apagado.
 
 ### 0.6.1 – Analisador de repetidos mais completo
 Passa por todos os arquivos do cofre com 3 métodos: **idênticos** (SHA-256), **fotos e vídeos parecidos**
