@@ -186,3 +186,25 @@ class ReleaseNotesTest {
         assertEquals(codes.size, codes.toSet().size)
     }
 }
+
+class NameDuplicatesTest {
+    private fun item(name: String, size: Long) = com.pereiranord.book.core.vault.VaultItem(
+        com.pereiranord.book.core.crypto.Rand.hex(8), name, "application/pdf", com.pereiranord.book.core.vault.ItemKind.DOCUMENT, size, 1L)
+
+    @Test fun copyMarkersAreIgnored() {
+        val k = com.pereiranord.book.core.files.VaultScanner.nameKey("Relatório.pdf")
+        assertEquals(k, com.pereiranord.book.core.files.VaultScanner.nameKey("Relatório (1).pdf"))
+        assertEquals(k, com.pereiranord.book.core.files.VaultScanner.nameKey("relatório - Cópia.pdf"))
+        assertEquals(k, com.pereiranord.book.core.files.VaultScanner.nameKey("Cópia de Relatório.pdf"))
+        assertNotEquals(com.pereiranord.book.core.files.VaultScanner.nameKey("IMG_1234.jpg"), com.pereiranord.book.core.files.VaultScanner.nameKey("IMG_1235.jpg"))
+    }
+
+    @Test fun sameNameNeedsSimilarSize() {
+        val groups = com.pereiranord.book.core.files.VaultScanner.nameGroups(listOf(
+            item("contrato.pdf", 100_000), item("contrato (1).pdf", 102_000), item("contrato (2).pdf", 900_000), item("outro.pdf", 100_000),
+        ))
+        assertEquals(1, groups.size)
+        assertEquals(2, groups.single().items.size)
+        assertEquals(com.pereiranord.book.core.files.MatchKind.NAME, groups.single().kind)
+    }
+}

@@ -18,6 +18,20 @@ data class Release(
 object ReleaseNotes {
     val all: List<Release> = listOf(
         Release(
+            "0.6.1", 9, "01/12/2026", "Analisador de repetidos mais completo",
+            added = listOf(
+                "O analisador passa por TODOS os arquivos do cofre e mostra quanto foi analisado.",
+                "Novo: fotos e vídeos parecidos (a mesma imagem em outra qualidade, tamanho ou compressão, como cópias do WhatsApp).",
+                "Novo: arquivos com o mesmo nome (ex.: \"contrato (1).pdf\") e tamanho quase igual.",
+                "Filtro por tipo de repetição e botões para selecionar só os idênticos ou também os parecidos.",
+                "Botão \"Analisar de novo\" sempre visível depois da análise.",
+            ),
+            fixed = listOf(
+                "A análise parecia parar em poucos GB: só os arquivos de tamanho igual eram lidos e os outros nem apareciam na conta.",
+                "Botões \"Mover para a lixeira\" e \"Apagar de vez\" agora ficam centralizados.",
+            ),
+        ),
+        Release(
             "0.6.0", 8, "01/12/2026", "Avisos de intruso, novidades e correções",
             added = listOf(
                 "Ao abrir o cofre, um aviso mostra quando houve tentativa de acesso e foto do intruso, com botão para ver as fotos.",

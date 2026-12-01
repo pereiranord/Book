@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.6.0, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
+**Versão atual: 0.6.1, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
 
 ## O que já funciona
 
@@ -147,6 +147,11 @@ criptografado, então as próximas análises são rápidas.
 
 Opcional: o mesmo analisador também pode varrer o armazenamento do celular (precisa de "Acesso a
 todos os arquivos").
+
+### 0.6.1 – Analisador de repetidos mais completo
+Passa por todos os arquivos do cofre com 3 métodos: **idênticos** (SHA-256), **fotos e vídeos parecidos**
+(impressão visual da miniatura; vídeos também com duração quase igual) e **mesmo nome** com tamanho
+quase igual. Mostra quanto foi analisado, tem filtro por tipo e "Analisar de novo" sempre visível.
 
 ### 0.6.0 – Avisos, novidades e correções
 - **Aviso de intruso**: ao abrir o cofre verdadeiro, se houve tentativa de acesso com foto ainda não vista, aparece um aviso com o botão "Ver fotos".

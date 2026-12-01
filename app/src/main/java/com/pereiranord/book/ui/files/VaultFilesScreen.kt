@@ -59,12 +59,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.pereiranord.book.BookApp
 import com.pereiranord.book.core.docs.DocKind
 import com.pereiranord.book.core.docs.DocTypes
+import com.pereiranord.book.core.files.MatchKind
 import com.pereiranord.book.core.files.VaultDupGroup
 import com.pereiranord.book.core.files.VaultScanner
 import com.pereiranord.book.core.vault.ItemKind
@@ -107,6 +109,7 @@ fun VaultFilesScreen(nav: NavHostController) {
     val selected = remember { mutableStateMapOf<String, VaultItem>() }
     val keep = remember { mutableStateMapOf<String, String>() } // hash → id da cópia principal
     var confirmDelete by remember { mutableStateOf(false) }
+    var matchFilter by remember { mutableStateOf<MatchKind?>(null) }
 
     LaunchedEffect(vault.id) { VaultScanner.reset(vault.id) }
     val ready = (state as? VaultScanner.State.Ready)?.takeIf { it.vaultId == vault.id }
@@ -119,9 +122,11 @@ fun VaultFilesScreen(nav: NavHostController) {
 
     // Com a lista mudando (itens apagados em outra tela), os grupos acompanham.
     val liveIds = remember(index) { index.live.map { it.id }.toSet() }
-    val groups = remember(ready, kind, query, liveIds) {
+    val allGroups = remember(ready, liveIds) {
         ready?.groups.orEmpty().mapNotNull { g -> g.items.filter { it.id in liveIds }.takeIf { it.size > 1 }?.let { g.copy(items = it) } }
-            .filter { g -> g.items.any(::matches) }
+    }
+    val groups = remember(allGroups, kind, query, matchFilter) {
+        allGroups.filter { g -> (matchFilter == null || g.kind == matchFilter) && g.items.any(::matches) }
     }
     val files = remember(index, kind, query, sort) {
         index.live.filter(::matches).let { l ->
@@ -140,10 +145,13 @@ fun VaultFilesScreen(nav: NavHostController) {
         }
     }
 
-    fun selectDuplicates() {
+    /** Seleciona as cópias (nunca a principal). [onlyExact]: só os idênticos. */
+    fun selectDuplicates(onlyExact: Boolean) {
         selected.clear()
-        groups.forEach { g -> val k = keep[g.hash]; g.items.filter { it.id != k }.forEach { selected[it.id] = it } }
+        groups.filter { !onlyExact || it.kind == MatchKind.EXACT }.forEach { g -> val k = keep[g.hash]; g.items.filter { it.id != k }.forEach { selected[it.id] = it } }
     }
+
+    fun rescan() { selected.clear(); keep.clear(); VaultScanner.scan(app.appScope, vault) }
 
     Scaffold(
         containerColor = BookColors.Background,
@@ -154,7 +162,7 @@ fun VaultFilesScreen(nav: NavHostController) {
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
                 actions = {
                     if (state !is VaultScanner.State.Hashing && ready != null) {
-                        IconButton(onClick = { selected.clear(); keep.clear(); VaultScanner.scan(app.appScope, vault) }) { Icon(Icons.Outlined.Refresh, "Analisar de novo") }
+                        IconButton(onClick = { rescan() }) { Icon(Icons.Outlined.Refresh, "Analisar de novo") }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = BookColors.Background),
@@ -209,7 +217,10 @@ fun VaultFilesScreen(nav: NavHostController) {
                 when (val s = state) {
                     is VaultScanner.State.Hashing -> item {
                         Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).padding(16.dp)) {
-                            Text("Comparando o conteúdo… ${Fmt.bytes(s.done)} de ${Fmt.bytes(s.total)}", style = MaterialTheme.typography.bodyMedium)
+                            Text("Etapa ${s.step} de ${s.steps}: ${s.phase}", style = MaterialTheme.typography.titleSmall)
+                            Text(if (s.step == 1) "Lendo ${Fmt.bytes(s.done)} de ${Fmt.bytes(s.total)} (só os arquivos de tamanho igual precisam ser lidos inteiros)"
+                                else if (s.step == 2) "${s.done} de ${s.total} fotos e vídeos" else "Comparando nomes…",
+                                style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
                             Text(s.current, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(progress = { (s.done.toFloat() / s.total.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
@@ -219,24 +230,42 @@ fun VaultFilesScreen(nav: NavHostController) {
                     else -> if (ready == null) item {
                         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (s is VaultScanner.State.Failed) { InfoBanner("A análise falhou: ${s.message}", warning = true); Spacer(Modifier.height(8.dp)) }
-                            Text("Procura fotos, vídeos e outros arquivos repetidos dentro do cofre, comparando o conteúdo (SHA-256), mesmo com nomes diferentes. " +
+                            Text("Passa por TODOS os arquivos do cofre e procura: arquivos idênticos (mesmo conteúdo, SHA-256), fotos e vídeos parecidos " +
+                                "(a mesma imagem em outra qualidade ou compressão) e arquivos com o mesmo nome e tamanho quase igual. " +
                                 "Tudo é lido descriptografando só na memória.", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
                             Spacer(Modifier.height(12.dp))
                             Button(onClick = { VaultScanner.scan(app.appScope, vault) }) { Text("Procurar duplicados no cofre") }
                         }
                     }
                 }
-                if (ready != null) {
+                if (ready != null && state !is VaultScanner.State.Hashing) {
                     val wasted = groups.sumOf { it.wasted }
                     item {
                         Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).padding(16.dp)) {
-                            Text(if (groups.isEmpty()) "Nenhum arquivo repetido no cofre" else "${groups.size} grupo(s) de arquivos idênticos", style = MaterialTheme.typography.titleSmall)
-                            Text("${ready.scanned} arquivo(s) analisados", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+                            Text(if (allGroups.isEmpty()) "Nenhum arquivo repetido no cofre" else "${allGroups.size} grupo(s) de arquivos repetidos", style = MaterialTheme.typography.titleSmall)
+                            Text("Analisados: todos os ${ready.scanned} arquivos (${Fmt.bytes(ready.scannedBytes)}). Lidos por inteiro nesta análise: ${Fmt.bytes(ready.readFully)} — " +
+                                "o resto foi comparado por tamanho, miniatura e nome (o que já tinha sido lido antes fica guardado).",
+                                style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+                            MatchKind.entries.forEach { mk ->
+                                val list = allGroups.filter { it.kind == mk }
+                                if (list.isNotEmpty()) Text("• ${mk.label}: ${list.size} grupo(s) · ${Fmt.bytes(list.sumOf { it.wasted })}", style = MaterialTheme.typography.bodySmall)
+                            }
                             if (groups.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
                                 Text("${Fmt.bytes(wasted)} podem ser liberados mantendo uma cópia de cada", style = MaterialTheme.typography.bodySmall, color = BookColors.BlueSoft)
                                 Spacer(Modifier.height(8.dp))
-                                OutlinedButton(onClick = { selectDuplicates() }) { Text("Selecionar duplicados (manter 1 de cada)") }
+                                Button(onClick = { selectDuplicates(onlyExact = true) }, modifier = Modifier.fillMaxWidth()) { Text("Selecionar só os idênticos") }
+                                OutlinedButton(onClick = { selectDuplicates(onlyExact = false) }, modifier = Modifier.fillMaxWidth()) { Text("Selecionar todos (inclui parecidos)") }
                             }
+                            OutlinedButton(onClick = { rescan() }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Analisar de novo")
+                            }
+                        }
+                    }
+                    item {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = matchFilter == null, onClick = { matchFilter = null }, label = { Text("Todos os tipos") })
+                            MatchKind.entries.forEach { mk -> FilterChip(selected = matchFilter == mk, onClick = { matchFilter = if (matchFilter == mk) null else mk }, label = { Text(mk.label) }) }
                         }
                     }
                     items(groups, key = { it.hash }) { g ->
@@ -278,21 +307,26 @@ fun VaultFilesScreen(nav: NavHostController) {
         }
         AlertDialog(
             onDismissRequest = { confirmDelete = false }, containerColor = BookColors.SurfaceHigh,
-            title = { Text("Excluir ${safe.size} arquivo(s) do cofre?") },
-            text = { Text("Mover para a lixeira do cofre permite recuperar depois (o espaço é liberado quando a lixeira esvaziar). Apagar de vez libera ${Fmt.bytes(safe.sumOf { it.size })} agora e não pode ser desfeito.") },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = {
+            title = { Text("Excluir ${safe.size} arquivo(s) do cofre?", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+            text = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Na lixeira dá para recuperar depois (o espaço é liberado quando ela esvaziar). Apagar de vez libera ${Fmt.bytes(safe.sumOf { it.size })} agora e não pode ser desfeito.",
+                        textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Button(onClick = {
                         confirmDelete = false
                         scope.launch { VaultOps.trash(vault, ids); finish("${ids.size} arquivo(s) na lixeira do cofre") }
-                    }) { Text("Mover para a lixeira") }
-                    TextButton(onClick = {
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Mover para a lixeira") }
+                    OutlinedButton(onClick = {
                         confirmDelete = false
                         scope.launch { VaultOps.deleteForever(vault, ids); finish("${ids.size} arquivo(s) apagados · ${Fmt.bytes(safe.sumOf { it.size })} liberados") }
-                    }) { Text("Apagar de vez", color = BookColors.Danger) }
+                    }, modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, BookColors.Danger)) {
+                        Text("Apagar de vez", color = BookColors.Danger)
+                    }
+                    TextButton(onClick = { confirmDelete = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+            confirmButton = {},
         )
     }
 }
@@ -304,11 +338,16 @@ private fun VaultGroupCard(
 ) {
     Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).border(1.dp, BookColors.Outline, CardShape).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${g.items.size} cópias · ${Fmt.bytes(g.size)} cada", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            val color = when (g.kind) { MatchKind.EXACT -> BookColors.Blue; MatchKind.SIMILAR -> BookColors.Warning; MatchKind.NAME -> BookColors.TextMuted }
+            Text(g.kind.label, style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (g.kind == MatchKind.EXACT) "${g.items.size} cópias · ${Fmt.bytes(g.size)} cada" else "${g.items.size} arquivos",
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             Text("${Fmt.bytes(g.wasted)} a liberar", style = MaterialTheme.typography.labelMedium, color = BookColors.BlueSoft)
         }
         val first = g.items.first()
-        Text("${Filters.kindTitle(first.kind)} · ${formatOf(first)}", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+        Text("${Filters.kindTitle(first.kind)} · ${formatOf(first)} · ${g.kind.explain}", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
         Spacer(Modifier.height(6.dp))
         g.items.forEach { item ->
             val principal = item.id == keepId

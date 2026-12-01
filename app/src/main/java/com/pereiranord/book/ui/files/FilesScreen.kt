@@ -274,6 +274,9 @@ fun PhoneFilesScreen(nav: NavHostController) {
                                 Spacer(Modifier.height(8.dp))
                                 OutlinedButton(onClick = { selectDuplicates() }) { Text("Selecionar duplicados (manter 1 de cada)") }
                             }
+                            OutlinedButton(onClick = { selected.clear(); keep.clear(); FileScanner.scan(app.appScope, findDuplicates = true) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Analisar de novo")
+                            }
                         }
                     }
                     items(groups, key = { it.hash }) { g ->
