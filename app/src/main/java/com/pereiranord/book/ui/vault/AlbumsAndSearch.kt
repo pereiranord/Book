@@ -182,7 +182,7 @@ fun SearchScreen(nav: NavHostController) {
                         else nav.navigate(Routes.items(Filters.kind(item.kind)))
                     },
                     groupByDate = false, listView = true,
-                    cell = { item, _, _ -> ItemThumb(vault.id, item, Modifier.fillMaxSize()) },
+                    cell = { item, _, _ -> Box(Modifier.fillMaxSize()) { ItemThumb(vault.id, item, Modifier.fillMaxSize()); FavoriteDecor(item.favorite) } },
                     row = { item, _, _ ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ItemThumb(vault.id, item, Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)), iconSize = 22)

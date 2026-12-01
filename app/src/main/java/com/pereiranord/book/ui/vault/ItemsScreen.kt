@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -317,6 +318,7 @@ fun EmptyState(title: String, subtitle: String) {
 private fun GridCell(vault: Vault, item: VaultItem, selected: Boolean, selectionMode: Boolean, isTrash: Boolean, trashDays: Int) {
     Box(Modifier.fillMaxSize().selectedFrame(selected)) {
         ItemThumb(vault.id, item, Modifier.fillMaxSize())
+        FavoriteDecor(item.favorite, badgeAt = if (isTrash) Alignment.BottomStart else Alignment.TopStart)
         if (item.kind != ItemKind.PHOTO && item.kind != ItemKind.VIDEO && !item.hasThumb) {
             Text(
                 item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
@@ -337,9 +339,6 @@ private fun GridCell(vault: Vault, item: VaultItem, selected: Boolean, selection
             Text("GIF", style = MaterialTheme.typography.labelSmall, color = Color.White,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp))
         }
-        if (item.favorite && !selectionMode) {
-            Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).size(16.dp))
-        }
         if (isTrash && trashDays > 0 && item.trashedAt != null) {
             val left = (trashDays - ((System.currentTimeMillis() - item.trashedAt) / 86_400_000L)).coerceAtLeast(0)
             Text("$left d", style = MaterialTheme.typography.labelSmall, color = Color.White,
@@ -355,7 +354,10 @@ private fun ListRow(vault: Vault, item: VaultItem, selected: Boolean, selectionM
         Modifier.fillMaxWidth().background(if (selected) BookColors.BlueDeep.copy(alpha = 0.4f) else Color.Transparent).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ItemThumb(vault.id, item, Modifier.size(52.dp).background(BookColors.SurfaceHigh, RoundedCornerShape(10.dp)), iconSize = 24)
+        Box(Modifier.size(52.dp)) {
+            ItemThumb(vault.id, item, Modifier.size(52.dp).background(BookColors.SurfaceHigh, RoundedCornerShape(10.dp)), iconSize = 24)
+            if (item.favorite) Box(Modifier.matchParentSize().border(2.dp, FavoriteRed, RoundedCornerShape(10.dp)))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
@@ -364,7 +366,11 @@ private fun ListRow(vault: Vault, item: VaultItem, selected: Boolean, selectionM
                 style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted, maxLines = 1,
             )
         }
-        if (item.favorite) Icon(Icons.Filled.Favorite, null, tint = BookColors.Danger, modifier = Modifier.size(16.dp))
+        if (item.favorite) {
+            Box(Modifier.size(26.dp).background(FavoriteRed, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Favorite, "Favorito", tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+        }
         if (selectionMode) Checkbox(checked = selected, onCheckedChange = null)
     }
 }

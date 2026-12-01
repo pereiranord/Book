@@ -127,7 +127,8 @@ fun ViewerScreen(nav: NavHostController, filter: String, startId: String) {
                     Text(Fmt.dateTime(current.sortDate), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = { scope.launch { VaultOps.setFavorite(vault, setOf(current.id), !current.favorite) } }) {
-                    Icon(if (current.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favoritar", tint = Color.White)
+                    Icon(if (current.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (current.favorite) "Remover dos favoritos" else "Favoritar",
+                        tint = if (current.favorite) FavoriteRed else Color.White)
                 }
                 IconButton(onClick = { info = current }) { Icon(Icons.Outlined.Info, "Detalhes", tint = Color.White) }
                 IconButton(onClick = { export = current }) { Icon(Icons.Outlined.SaveAlt, "Exportar", tint = Color.White) }

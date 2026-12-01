@@ -17,6 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -155,5 +159,35 @@ fun ItemThumb(vaultId: String, item: VaultItem, modifier: Modifier = Modifier, i
         } else {
             Icon(itemIcon(item), null, tint = kindColor(item.kind), modifier = Modifier.size(iconSize.dp))
         }
+    }
+}
+
+
+/** Vermelho dos favoritos. */
+val FavoriteRed = androidx.compose.ui.graphics.Color(0xFFFF3D63)
+
+/**
+ * Destaque de favorito em cima da miniatura: borda vermelha, brilho vermelho embaixo e selo de
+ * coração no canto. Usado em todas as grades (categorias, favoritos, álbuns, busca, recentes).
+ */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.FavoriteDecor(favorite: Boolean, badgeAt: Alignment = Alignment.TopStart, small: Boolean = false) {
+    if (!favorite) return
+    Box(
+        Modifier.matchParentSize().background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0.55f to androidx.compose.ui.graphics.Color.Transparent,
+                1f to FavoriteRed.copy(alpha = 0.45f),
+            ),
+        ),
+    )
+    Box(Modifier.matchParentSize().border(if (small) 2.dp else 2.5.dp, FavoriteRed, RoundedCornerShape(if (small) 10.dp else 6.dp)))
+    Box(
+        Modifier.align(badgeAt).padding(if (small) 4.dp else 6.dp).size(if (small) 18.dp else 24.dp)
+            .background(FavoriteRed, androidx.compose.foundation.shape.CircleShape)
+            .border(1.5.dp, androidx.compose.ui.graphics.Color.White, androidx.compose.foundation.shape.CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(androidx.compose.material.icons.Icons.Filled.Favorite, "Favorito", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(if (small) 11.dp else 14.dp))
     }
 }

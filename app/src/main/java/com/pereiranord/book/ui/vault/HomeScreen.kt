@@ -194,13 +194,13 @@ fun HomeScreen(nav: NavHostController) {
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(recent, key = { it.id }) { item ->
-                        ItemThumb(
-                            vault.id, item,
-                            Modifier.size(84.dp).clip(RoundedCornerShape(12.dp)).clickable {
-                                if (item.kind == ItemKind.PHOTO || item.kind == ItemKind.VIDEO || item.kind == ItemKind.AUDIO) nav.navigate(Routes.viewer("all", item.id))
-                                else nav.navigate(Routes.items(Filters.kind(item.kind)))
-                            },
-                        )
+                        Box(Modifier.size(84.dp).clip(RoundedCornerShape(12.dp)).clickable {
+                            if (item.kind == ItemKind.PHOTO || item.kind == ItemKind.VIDEO || item.kind == ItemKind.AUDIO) nav.navigate(Routes.viewer("all", item.id))
+                            else nav.navigate(Routes.items(Filters.kind(item.kind)))
+                        }) {
+                            ItemThumb(vault.id, item, Modifier.fillMaxSize())
+                            FavoriteDecor(item.favorite, small = true)
+                        }
                     }
                 }
             }
