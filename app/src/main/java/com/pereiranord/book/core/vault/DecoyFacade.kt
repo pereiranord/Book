@@ -54,7 +54,7 @@ object DecoyFacade {
             return
         }
         val ownBytes = idx.items.filterNot(::isFacade).sumOf { it.size }
-        val size = (appDataBytes(context) - ownBytes).coerceAtLeast(64L * 1024 * 1024)
+        val size = (appDataBytes(context) - ownBytes).coerceAtLeast(1024L * 1024)
         val existing = current.firstOrNull()
         val item = (existing ?: VaultItem(
             id = Rand.hex(16), name = name, mime = "application/zip", kind = ItemKind.OTHER, size = size,
