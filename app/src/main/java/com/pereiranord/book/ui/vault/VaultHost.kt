@@ -203,7 +203,8 @@ private fun VaultNav(nav: NavHostController) {
         composable(Routes.INTRUDERS) { com.pereiranord.book.ui.settings.IntrudersScreen(nav) }
         composable(Routes.DISGUISE) { com.pereiranord.book.ui.settings.DisguiseScreen(nav) }
         composable(Routes.BACKUP) { com.pereiranord.book.ui.settings.BackupScreen(nav) }
-        composable(Routes.FILES) { com.pereiranord.book.ui.files.FilesScreen(nav) }
+        composable(Routes.FILES) { com.pereiranord.book.ui.files.VaultFilesScreen(nav) }
+        composable(Routes.FILES_PHONE) { com.pereiranord.book.ui.files.PhoneFilesScreen(nav) }
         composable(Routes.PASSWORD_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> PasswordEditScreen(nav, e.arguments?.getString("id") ?: "new") }
         composable(Routes.DOC, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
             DocumentViewerScreen(nav, e.arguments?.getString("id") ?: "")

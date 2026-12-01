@@ -57,6 +57,8 @@ data class VaultItem(
     val exif: ExifInfo? = null,
     /** Dados extras (ex.: pacote e versão de um APK guardado). */
     val extra: Map<String, String> = emptyMap(),
+    /** SHA-256 do conteúdo (calculado pelo analisador de duplicados; fica no índice criptografado). */
+    val sha256: String? = null,
 ) {
     val sortDate: Long get() = takenAt ?: addedAt
     val isGif: Boolean get() = mime.equals("image/gif", true)

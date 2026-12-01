@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.5.0, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
+**Versão atual: 0.5.1, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
 
 ## O que já funciona
 
@@ -136,11 +136,17 @@ Um arquivo único com arquivos, notas, senhas, favoritos e configurações, prot
 do backup (Argon2id + AES-256-GCM em blocos). Restaurar soma ao cofre aberto; com senha errada ou
 arquivo alterado, nada muda.
 
-#### Gerenciador de arquivos
-Categorias (imagens, vídeos, áudios, documentos, outros), pesquisa e espaço ocupado. Encontra arquivos
-**idênticos** (mesmo SHA-256), mesmo com nomes diferentes; agrupa, mostra nome, tamanho, formato, pasta
-e data, deixa pré-visualizar fotos, vídeos e áudios, seleciona em lote mantendo uma cópia principal
-(prefere a da câmera) e só apaga depois da sua confirmação.
+#### Gerenciador de arquivos (dentro do cofre)
+Analisa a **galeria trancada**: categorias (fotos, vídeos, áudios, documentos, outros), pesquisa por
+nome ou álbum e espaço ocupado. Encontra arquivos **idênticos** dentro do cofre (mesmo SHA-256), mesmo
+com nomes diferentes: agrupa, mostra nome, tamanho, formato, álbum e data, abre no visualizador do
+cofre antes de decidir, seleciona em lote mantendo uma cópia principal (favorita, ou a que está num
+álbum, ou a mais antiga) e, com confirmação, manda para a lixeira do cofre ou apaga de vez.
+Tudo é lido descriptografando só na memória; o SHA-256 de cada arquivo fica guardado no índice
+criptografado, então as próximas análises são rápidas.
+
+Opcional: o mesmo analisador também pode varrer o armazenamento do celular (precisa de "Acesso a
+todos os arquivos").
 
 ### Atualização
 Em Configurações → **Procurar atualização**. Veja a seção de releases abaixo.

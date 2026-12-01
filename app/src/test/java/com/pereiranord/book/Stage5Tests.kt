@@ -153,3 +153,25 @@ class BackupRoundTripTest {
         assertEquals(0, File(dst.dir, "f").listFiles()!!.size)
     }
 }
+
+class VaultDuplicatesTest {
+    @Test fun findsIdenticalContentWithDifferentNames() = kotlinx.coroutines.runBlocking {
+        val dir = Files.createTempDirectory("book-dup").toFile().apply { deleteOnExit() }
+        val v = com.pereiranord.book.core.vault.Vault("v", dir, com.pereiranord.book.core.crypto.Rand.bytes(32)).also { it.load() }
+        val same = ByteArray(400_000) { (it * 7 % 256).toByte() }
+        val other = same.copyOf().also { it[200_000] = (it[200_000] + 1).toByte() } // mesmo tamanho, meio diferente
+        val ids = listOf("foto.jpg" to same, "IMG_copia.jpg" to same, "outra.jpg" to other).map { (name, data) ->
+            val id = com.pereiranord.book.core.crypto.Rand.hex(16)
+            v.openBlobWriter(id).use { it.write(data) }; v.commitBlob(id)
+            v.update { it.copy(items = it.items + com.pereiranord.book.core.vault.VaultItem(id, name, "image/jpeg", com.pereiranord.book.core.vault.ItemKind.PHOTO, data.size.toLong(), 1L)) }
+            id
+        }
+        val groups = com.pereiranord.book.core.files.VaultScanner.findDuplicates(v)
+        assertEquals(1, groups.size)
+        assertEquals(setOf(ids[0], ids[1]), groups.single().items.map { it.id }.toSet())
+        assertEquals(400_000L, groups.single().wasted)
+        // O SHA-256 fica guardado no índice: a segunda análise usa o que já foi calculado.
+        assertNotNull(v.index.value.items.first { it.id == ids[0] }.sha256)
+        assertEquals(1, com.pereiranord.book.core.files.VaultScanner.findDuplicates(v).size)
+    }
+}

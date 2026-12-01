@@ -57,6 +57,7 @@ object Routes {
     const val DISGUISE = "disguise"
     const val BACKUP = "backup"
     const val FILES = "files"
+    const val FILES_PHONE = "files-phone"
 
     fun note(id: String) = "note/$id"
     fun passwordEdit(id: String) = "password/$id"
@@ -79,6 +80,7 @@ object Filters {
         filter.startsWith("kind-") -> kindTitle(ItemKind.valueOf(filter.removePrefix("kind-")))
         filter.startsWith("album-") -> index.albums.firstOrNull { it.id == filter.removePrefix("album-") }?.name ?: "Álbum"
         filter.startsWith("search-") -> "Busca"
+        filter.startsWith("ids-") -> "Duplicados"
         else -> "Arquivos"
     }
 
@@ -90,6 +92,12 @@ object Filters {
             filter == "fav" -> index.live.filter { it.favorite }
             filter.startsWith("kind-") -> ItemKind.valueOf(filter.removePrefix("kind-")).let { k -> index.live.filter { it.kind == k } }
             filter.startsWith("album-") -> filter.removePrefix("album-").let { a -> index.live.filter { it.albumId == a } }
+            // Um grupo específico de itens (ex.: cópias repetidas), na ordem dada.
+            filter.startsWith("ids-") -> {
+                val ids = filter.removePrefix("ids-").split(',')
+                val byId = index.live.associateBy { it.id }
+                return ids.mapNotNull { byId[it] }
+            }
             filter.startsWith("search-") -> {
                 val q = filter.removePrefix("search-").trim().lowercase()
                 if (q.isEmpty()) index.live else index.live.filter { it.name.lowercase().contains(q) }

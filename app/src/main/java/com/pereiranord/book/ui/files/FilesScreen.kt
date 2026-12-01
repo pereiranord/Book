@@ -115,7 +115,7 @@ private enum class SortBy(val label: String) { SIZE("Maiores"), NAME("Nome"), DA
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FilesScreen(nav: NavHostController) {
+fun PhoneFilesScreen(nav: NavHostController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val app = com.pereiranord.book.BookApp.instance
@@ -174,7 +174,7 @@ fun FilesScreen(nav: NavHostController) {
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("Gerenciador de arquivos") },
+                title = { Text("Arquivos do celular") },
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
                 actions = {
                     if (access && state !is FileScanner.State.Listing && state !is FileScanner.State.Hashing) {
