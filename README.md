@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.5.1, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
+**Versão atual: 0.6.0, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
 
 ## O que já funciona
 
@@ -148,6 +148,15 @@ criptografado, então as próximas análises são rápidas.
 Opcional: o mesmo analisador também pode varrer o armazenamento do celular (precisa de "Acesso a
 todos os arquivos").
 
+### 0.6.0 – Avisos, novidades e correções
+- **Aviso de intruso**: ao abrir o cofre verdadeiro, se houve tentativa de acesso com foto ainda não vista, aparece um aviso com o botão "Ver fotos".
+- **Prazo das fotos de intruso**: apagam sozinhas depois de 1, 5, 7, 15 ou 30 dias (ou nunca).
+- **Novidades e versões**: histórico completo de todas as versões em Configurações → Sobre, e um aviso único com o que mudou a cada atualização.
+- **Favoritos em destaque**: borda, brilho e selo de coração vermelhos nas fotos e vídeos favoritos, em todas as telas.
+- **Arquivo de fachada no cofre falso**: um arquivo com nome de algo grande (ex.: "18 aplicativos.zip") e o mesmo tamanho que o Book ocupa no celular. Não ocupa espaço; ao abrir, mostra erro de arquivo corrompido e o app fecha.
+- **Correção**: o novo código de recuperação agora aparece para anotar e só passa a valer depois de confirmado.
+- **Correção**: travamentos ao ir para a tela inicial (o Book não acorda mais o cofre de apps sem necessidade e deixa a parte pesada do trancamento para quando a tela apagar).
+
 ### Atualização
 Em Configurações → **Procurar atualização**. Veja a seção de releases abaixo.
 
@@ -186,6 +195,7 @@ Em Configurações → **Procurar atualização**. Veja a seção de releases ab
 - cofre de apps: trancado, os apps não rodam, então não recebem notificações até você abrir o ambiente de novo;
 - cofre de apps: remover um app do sistema apaga os dados dele e o esconde (o Android não deixa desinstalar só no ambiente sem mexer no celular principal);
 - cofre de apps criado na 0.4.0: a função "tirar a chave da memória" só passa a valer depois de reiniciar o celular uma vez (o Android recarrega as permissões do administrador no boot);
+- cofre de apps com senha própria: ao sair, ele tranca na hora (o Android pede a senha dele para abrir de novo), mas a chave dos dados só sai da memória quando a tela apaga (ou em até 10 minutos), para o celular não travar;
 - foto do intruso: só com a tela do Book aberta e com permissão de câmera; o Android não deixa fotografar em segundo plano;
 - disfarce: em Configurações do Android → Apps, o nome real continua aparecendo; alguns launchers levam alguns segundos para trocar o ícone;
 - sem a senha e sem o código de recuperação, não há como recuperar nada.

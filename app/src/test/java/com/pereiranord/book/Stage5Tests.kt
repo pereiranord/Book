@@ -175,3 +175,14 @@ class VaultDuplicatesTest {
         assertEquals(1, com.pereiranord.book.core.files.VaultScanner.findDuplicates(v).size)
     }
 }
+
+class ReleaseNotesTest {
+    @Test fun latestReleaseMatchesAppVersion() {
+        val latest = com.pereiranord.book.core.releases.ReleaseNotes.latest
+        assertEquals(BuildConfig.VERSION_NAME.removeSuffix("-debug"), latest.version)
+        assertEquals(BuildConfig.VERSION_CODE, latest.code)
+        val codes = com.pereiranord.book.core.releases.ReleaseNotes.all.map { it.code }
+        assertEquals(codes.sortedDescending(), codes) // mais nova primeiro, sem repetir
+        assertEquals(codes.size, codes.toSet().size)
+    }
+}

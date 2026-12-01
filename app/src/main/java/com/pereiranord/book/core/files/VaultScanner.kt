@@ -66,7 +66,7 @@ object VaultScanner {
     }
 
     internal suspend fun findDuplicates(vault: Vault): List<VaultDupGroup> {
-        val items = vault.index.value.live
+        val items = vault.index.value.live.filterNot(com.pereiranord.book.core.vault.DecoyFacade::isFacade)
         val bySize = items.filter { it.size > 0 }.groupBy { it.size }.values.filter { it.size > 1 }
         val total = bySize.sumOf { g -> g.filter { it.sha256 == null }.sumOf { it.size } }.coerceAtLeast(1)
         var done = 0L

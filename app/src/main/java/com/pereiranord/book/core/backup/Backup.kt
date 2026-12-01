@@ -135,7 +135,7 @@ object Backup {
     /** Escreve o backup completo em [out] (formato descrito no topo). */
     internal fun encode(out0: OutputStream, vault: Vault, password: CharArray, settingsMap: Map<String, String>): Int {
         val idx = vault.index.value
-        val items = idx.live
+        val items = idx.live.filterNot(com.pereiranord.book.core.vault.DecoyFacade::isFacade)
         val total = items.sumOf { it.size }.coerceAtLeast(1)
         val salt = Rand.bytes(16)
         val kdf = kdfParams

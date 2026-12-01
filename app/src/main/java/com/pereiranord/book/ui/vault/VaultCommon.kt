@@ -30,6 +30,7 @@ import com.pereiranord.book.core.settings.SortOrder
 import com.pereiranord.book.core.vault.ItemKind
 import com.pereiranord.book.core.vault.VaultIndex
 import com.pereiranord.book.core.vault.VaultItem
+import com.pereiranord.book.ui.components.findActivity
 import com.pereiranord.book.ui.theme.BookColors
 
 object Routes {
@@ -190,4 +191,34 @@ fun androidx.compose.foundation.layout.BoxScope.FavoriteDecor(favorite: Boolean,
     ) {
         Icon(androidx.compose.material.icons.Icons.Filled.Favorite, "Favorito", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(if (small) 11.dp else 14.dp))
     }
+}
+
+
+/**
+ * Ao tocar no arquivo de fachada do cofre falso: mostra um erro de arquivo corrompido e fecha o
+ * app (tranca e some da tela), como se o arquivo grande estivesse danificado.
+ */
+@Composable
+fun FacadeCrashDialog(name: String, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun close() {
+        onDismiss()
+        com.pereiranord.book.core.session.Session.lock(com.pereiranord.book.core.session.LockReason.MANUAL)
+        context.findActivity()?.finishAndRemoveTask()
+    }
+    androidx.compose.runtime.LaunchedEffect(name) {
+        kotlinx.coroutines.delay(4000)
+        close()
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { close() },
+        containerColor = BookColors.SurfaceHigh,
+        title = { androidx.compose.material3.Text("Erro ao abrir o arquivo") },
+        text = {
+            androidx.compose.material3.Text(
+                "Não foi possível abrir \"$name\".\n\nO arquivo está corrompido ou incompleto (erro 0x80070570). O Book será fechado.",
+            )
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { close() }) { androidx.compose.material3.Text("Fechar") } },
+    )
 }

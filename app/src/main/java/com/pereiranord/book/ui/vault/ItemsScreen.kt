@@ -119,6 +119,7 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
     var renameAlbum by remember { mutableStateOf(false) }
     var deleteAlbum by remember { mutableStateOf(false) }
     var infoItem by remember { mutableStateOf<VaultItem?>(null) }
+    var facade by remember { mutableStateOf<VaultItem?>(null) }
     var audioMenu by remember { mutableStateOf(false) }
 
     BackHandler(enabled = validSelected.isNotEmpty()) { selected = emptySet() }
@@ -241,6 +242,7 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
                         onSelectedChange = { selected = it },
                         onOpen = { item ->
                             when {
+                                com.pereiranord.book.core.vault.DecoyFacade.isFacade(item) -> facade = item
                                 isTrash -> infoItem = item
                                 isViewable(item) -> nav.navigate(Routes.viewer(filter, item.id))
                                 DocTypes.of(item) != DocKind.NONE -> nav.navigate(Routes.doc(item.id))
@@ -299,6 +301,7 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
             onDismiss = { deleteAlbum = false },
         )
     }
+    facade?.let { f -> FacadeCrashDialog(f.name) { facade = null } }
     infoItem?.let { item ->
         FileInfoSheet(vault, item, isTrash, onDismiss = { infoItem = null }, onExport = { infoItem = null; exportDialog = listOf(item) }, snackbar = snackbar)
     }

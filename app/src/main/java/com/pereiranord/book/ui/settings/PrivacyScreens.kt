@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -143,6 +144,7 @@ fun DecoyScreen(nav: NavHostController) {
                 TextButton(onClick = { confirmRemove = true }) { Text("Remover cofre falso", color = BookColors.Danger) }
                 Spacer(Modifier.height(12.dp))
                 InfoBanner("Dica: para colocar coisas no cofre falso, tranque o Book e abra com a senha dele. Ao abrir o cofre falso, a biometria fica desligada até você digitar a senha verdadeira de novo.")
+                FacadeSettings(vault)
             }
             refs?.decoyKey != null -> {
                 InfoBanner("O cofre falso foi desativado porque você trocou o tipo de bloqueio. O conteúdo dele foi mantido: defina uma nova senha para reativar.", warning = true)
@@ -158,6 +160,52 @@ fun DecoyScreen(nav: NavHostController) {
         onConfirm = { scope.launch { app.auth.removeDecoy(vault); message = "Cofre falso removido." } },
         onDismiss = { confirmRemove = false },
     )
+}
+
+/** Arquivo de fachada do cofre falso: nome de algo grande, com o tamanho que o Book ocupa. */
+@Composable
+private fun FacadeSettings(vault: com.pereiranord.book.core.vault.Vault) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var enabled by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf(com.pereiranord.book.core.vault.DecoyFacade.DEFAULT_NAME) }
+    var saved by remember { mutableStateOf<String?>(null) }
+    var appBytes by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        appBytes = withContext(Dispatchers.IO) { com.pereiranord.book.core.vault.DecoyFacade.appDataBytes(context) }
+        val current = withContext(Dispatchers.IO) { runCatching { com.pereiranord.book.core.vault.DecoyFacade.currentName(vault) }.getOrNull() }
+        enabled = current != null
+        if (current != null) name = current
+        loaded = true
+    }
+    if (!loaded) return
+    fun apply(on: Boolean, n: String) {
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { com.pereiranord.book.core.vault.DecoyFacade.configure(context, vault, if (on) n else null) } }
+            saved = if (r.isSuccess) (if (on) "Fachada salva: \"$n\" aparece no cofre falso." else "Fachada desligada.") else "Não foi possível salvar."
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+    Text("Arquivo de fachada", style = MaterialTheme.typography.titleSmall, color = BookColors.BlueSoft)
+    Spacer(Modifier.height(6.dp))
+    Text("Quem olhar quanto o Book ocupa no celular (agora ${Fmt.bytes(appBytes)}) pode estranhar um cofre quase vazio. Com a fachada, o cofre falso mostra um arquivo " +
+        "com nome de algo grande e exatamente esse tamanho. Ele não ocupa espaço de verdade: ao tentar abrir, aparece um erro de arquivo corrompido e o app fecha.",
+        style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Mostrar arquivo de fachada", modifier = Modifier.weight(1f))
+        Switch(checked = enabled, onCheckedChange = { enabled = it; apply(it, name) })
+    }
+    if (enabled) {
+        PrivateTextField(name, { name = it }, "Nome do arquivo", Modifier.fillMaxWidth())
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("18 aplicativos.zip", "Backup do celular 2025.zip", "Jogos e mods.zip", "Filmes da viagem.zip").forEach { s ->
+                androidx.compose.material3.AssistChip(onClick = { name = s }, label = { Text(s) })
+            }
+        }
+        OutlinedButton(onClick = { if (name.isNotBlank()) apply(true, name) }, modifier = Modifier.fillMaxWidth()) { Text("Salvar nome") }
+    }
+    saved?.let { Spacer(Modifier.height(8.dp)); InfoBanner(it) }
 }
 
 // =========================== Segurança e intrusos ===========================

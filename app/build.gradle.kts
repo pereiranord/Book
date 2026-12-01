@@ -21,8 +21,8 @@ android {
         applicationId = "com.pereiranord.book"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.1"
+        versionCode = 8
+        versionName = "0.6.0"
 
         buildConfigField("String", "UPDATE_REPO", "\"pereiranord/Book\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

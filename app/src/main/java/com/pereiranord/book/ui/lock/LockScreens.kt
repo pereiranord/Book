@@ -213,6 +213,11 @@ suspend fun openMainSession(payload: SlotPayload, viaPassword: Boolean) {
         // verdadeira ser digitada de novo, a tela de bloqueio só aceita senha.
         Session.clearPasswordWindow()
         Session.open(vault, viaPassword = false)
+        app.appScope.launch(Dispatchers.IO) {
+            if (VaultRegistry.retain(vault)) {
+                try { runCatching { com.pereiranord.book.core.vault.DecoyFacade.refresh(app, vault) } } finally { VaultRegistry.release(vault) }
+            }
+        }
     } else {
         Session.open(vault, viaPassword)
     }

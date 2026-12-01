@@ -176,7 +176,8 @@ class Vault internal constructor(
         val idx = _index.value
         val byKind = ItemKind.entries.associateWith { k -> idx.live.filter { it.kind == k }.sumOf { it.size } }
         val trash = idx.trash.sumOf { it.size }
-        val total = (filesDir.listFiles()?.sumOf { it.length() } ?: 0L) + (thumbsDir.listFiles()?.sumOf { it.length() } ?: 0L)
+        val total = (filesDir.listFiles()?.sumOf { it.length() } ?: 0L) + (thumbsDir.listFiles()?.sumOf { it.length() } ?: 0L) +
+            idx.live.filter(DecoyFacade::isFacade).sumOf { it.size }
         return StorageStats(byKind, trash, total, dir.usableSpace)
     }
 

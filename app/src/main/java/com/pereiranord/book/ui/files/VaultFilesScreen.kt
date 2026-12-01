@@ -130,8 +130,10 @@ fun VaultFilesScreen(nav: NavHostController) {
     }
     val selectedSize = selected.values.sumOf { it.size }
 
+    var facade by remember { mutableStateOf<VaultItem?>(null) }
     fun open(item: VaultItem, group: List<VaultItem>?) {
         when {
+            com.pereiranord.book.core.vault.DecoyFacade.isFacade(item) -> facade = item
             isViewable(item) -> nav.navigate(Routes.viewer(group?.filter(::isViewable)?.joinToString(",", prefix = "ids-") { it.id } ?: "all", item.id))
             DocTypes.of(item) != DocKind.NONE -> nav.navigate(Routes.doc(item.id))
             else -> scope.launch { snackbar.showSnackbar("Sem pré-visualização para este tipo de arquivo") }
@@ -264,6 +266,7 @@ fun VaultFilesScreen(nav: NavHostController) {
         }
     }
 
+    facade?.let { f -> com.pereiranord.book.ui.vault.FacadeCrashDialog(f.name) { facade = null } }
     if (confirmDelete) {
         // A cópia principal de um grupo nunca é apagada.
         val safe = selected.values.filter { i -> groups.firstOrNull { g -> g.items.any { it.id == i.id } }?.let { keep[it.hash] != i.id } ?: true }

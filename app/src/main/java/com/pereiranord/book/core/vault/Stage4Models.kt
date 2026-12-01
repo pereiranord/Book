@@ -76,4 +76,6 @@ data class SecurityData(
     val intruderKey: String? = null,
     /** Até quando os registros de intruso já foram vistos (para o aviso ao abrir o cofre). */
     val intruderSeenAt: Long = 0,
+    /** Só no cofre falso: nome do arquivo de fachada (null = sem fachada). */
+    val facadeName: String? = null,
 )
