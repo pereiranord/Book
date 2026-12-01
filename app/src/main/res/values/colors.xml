@@ -3,4 +3,8 @@
     <color name="book_bg">#0B0F17</color>
     <color name="book_blue">#3D8BFF</color>
     <color name="ic_launcher_background">#0B0F17</color>
+    <color name="disguise_calc_bg">#263238</color>
+    <color name="disguise_notes_bg">#F9A825</color>
+    <color name="disguise_weather_bg">#1E88E5</color>
+    <color name="disguise_tools_bg">#546E7A</color>
 </resources>

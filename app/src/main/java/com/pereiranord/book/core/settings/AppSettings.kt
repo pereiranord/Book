@@ -64,6 +64,11 @@ class AppSettings(context: Context) {
     private val _recovery = MutableStateFlow(prefs.getBoolean("recoveryConfirmed", false))
     val recoveryConfirmedFlow: StateFlow<Boolean> = _recovery.asStateFlow()
 
+    /** Foto do intruso: a partir de quantos erros seguidos. */
+    var intruderAfter: Int
+        get() = prefs.getInt("intruderAfter", 2)
+        set(v) { prefs.edit().putInt("intruderAfter", v).apply() }
+
     fun reset() {
         prefs.edit().clear().commit()
         _state.value = read()
@@ -74,6 +79,7 @@ class AppSettings(context: Context) {
         val AUTOLOCK_OPTIONS = listOf(0, 30, 60, 300)
         val SELF_DESTRUCT_OPTIONS = listOf(5, 10, 15, 20, 30)
         val TRASH_OPTIONS = listOf(7, 15, 30, 0)
+        val INTRUDER_OPTIONS = listOf(1, 2, 3, 5)
 
         fun autoLockLabel(s: Int) = when (s) {
             0 -> "Imediato"; 30 -> "30 segundos"; 60 -> "1 minuto"; 300 -> "5 minutos"; else -> "$s s"

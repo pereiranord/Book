@@ -84,6 +84,8 @@ fun UnlockPanel(
     val auth = app.auth
     val context = LocalContext.current
     val type = remember { auth.lockType() }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val intruderSource = if (title == "Book") "Tela de bloqueio" else title
     val scope = rememberCoroutineScope()
     val shake = rememberShake()
     var busy by remember { mutableStateOf(false) }
@@ -107,6 +109,9 @@ fun UnlockPanel(
             when (val r = auth.withSecret(secret)) {
                 is AuthResult.Success -> { message = null; error = false; onSuccess(r.payload, true) }
                 is AuthResult.Wrong -> {
+                    if (r.failures >= app.settings.intruderAfter) {
+                        IntruderCam.capture(context, lifecycleOwner, r.failures, intruderSource)
+                    }
                     error = true
                     val name = when (type) { LockType.PIN -> "PIN incorreto"; LockType.PATTERN -> "Padrão incorreto"; LockType.PASSWORD -> "Senha incorreta" }
                     val extra = r.remainingBeforeDestruct?.let { " · $it tentativa(s) até a autodestruição" }.orEmpty()

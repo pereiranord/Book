@@ -31,6 +31,12 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Bloqueia print/gravação de tela e deixa o app em branco na tela de apps recentes.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Com disfarce ativo, a tela de recentes mostra o nome do disfarce, não "Book".
+        val disguise = com.pereiranord.book.core.disguise.Disguise.current(this)
+        if (disguise != com.pereiranord.book.core.disguise.DisguiseOption.DEFAULT) {
+            @Suppress("DEPRECATION")
+            setTaskDescription(android.app.ActivityManager.TaskDescription(disguise.label))
+        }
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent { BookTheme { BookRoot() } }
     }

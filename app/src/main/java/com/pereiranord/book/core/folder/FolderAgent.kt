@@ -90,6 +90,8 @@ object FolderAgent {
         // Dentro da pasta o Book não aparece como app: só recebe comandos.
         set(MainActivity::class.java, false)
         set(ShareActivity::class.java, false)
+        set(com.pereiranord.book.disguise.CalculatorActivity::class.java, false)
+        com.pereiranord.book.core.disguise.Disguise.disableAll(c)
         allowInstalls(c, false)
     }
 
