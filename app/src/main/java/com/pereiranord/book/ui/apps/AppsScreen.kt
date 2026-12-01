@@ -166,6 +166,8 @@ fun AppsScreen(nav: NavHostController) {
             exists = FolderClient.exists(context)
             if (owned) withContext(Dispatchers.IO) { FolderClient.state(context) }?.let { st ->
                 if (folder.separateLock != st.separateLock) vault.folder.update { it.copy(separateLock = st.separateLock) }
+                busy = null
+                Environment.reconcile(context, st.open)
             }
         }
     }
@@ -261,9 +263,9 @@ fun AppsScreen(nav: NavHostController) {
                 context.findActivity()?.let { (it as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.withResumed { } }
                 Environment.opened(context)
             }
-        } else {
-            scope.launch { snackbar.showSnackbar("O cofre de apps continua trancado.") }
         }
+        // Sem resposta: ou a pessoa cancelou, ou o Android pediu a senha da pasta no meio do
+        // caminho. Nesse caso, ao digitar a senha, a pasta traz o Book de volta e a tela confere.
     }
 
     val usageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -282,6 +284,7 @@ fun AppsScreen(nav: NavHostController) {
         val intent = FolderClient.commandIntent(context, FolderProtocol.Cmd.UNFREEZE, folder.secret, until = sessionUntil())
         if (intent == null) { scope.launch { snackbar.showSnackbar("Este cofre não tem a chave da pasta.") }; return }
         busy = "unlock"
+        Environment.unlockRequested()
         // A tela de senha da pasta é do Android: o Book não tranca enquanto ela está aberta (até 3 min).
         Session.beginExternal(3 * 60_000L)
         runCatching { unlockLauncher.launch(intent) }

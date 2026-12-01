@@ -243,6 +243,19 @@
             android:name=".core.folder.FolderFreezeReceiver"
             android:exported="false" />
 
+        <!-- Depois da senha do cofre de apps, a pasta traz o Book de volta (só traz para a frente). -->
+        <activity
+            android:name=".core.folder.FolderReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Book.Translucent">
+            <intent-filter>
+                <action android:name="com.pereiranord.book.action.FOLDER_RETURN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Canal de controle da pasta (alcançável só pelo próprio Book, com permissão de URI). -->
         <provider
             android:name=".core.folder.FolderControlProvider"

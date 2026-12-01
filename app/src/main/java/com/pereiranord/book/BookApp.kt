@@ -96,7 +96,13 @@ class BookApp : Application(), ImageLoaderFactory {
         }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = Session.onAppForeground()
+            override fun onStart(owner: LifecycleOwner) {
+                Session.onAppForeground()
+                // Book voltou para a frente trancado: garante que o cofre de apps também está trancado.
+                if (Session.state.value !is Session.State.Unlocked && !com.pereiranord.book.core.folder.FolderAgent.isFolderSide(this@BookApp)) {
+                    com.pereiranord.book.core.folder.FolderClient.lockEnvironment(this@BookApp)
+                }
+            }
             override fun onStop(owner: LifecycleOwner) = Session.onAppBackground()
         })
     }

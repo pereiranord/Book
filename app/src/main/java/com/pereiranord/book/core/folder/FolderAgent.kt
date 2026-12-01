@@ -80,6 +80,8 @@ object FolderAgent {
             // Atenção ao nome confuso: MANAGED_CAN_ACCESS_PARENT = intents enviados pelo perfil
             // principal podem ser atendidos por uma tela da pasta (é o que o Book de fora precisa).
             dpm.addCrossProfileIntentFilter(admin, IntentFilter(FolderProtocol.ACTION).apply { addCategory(Intent.CATEGORY_DEFAULT) }, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT)
+            // Sentido contrário: depois da senha da pasta, ela traz o Book de fora de volta.
+            dpm.addCrossProfileIntentFilter(admin, IntentFilter(FolderProtocol.ACTION_RETURN).apply { addCategory(Intent.CATEGORY_DEFAULT) }, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED)
         }
         val pm = c.packageManager
         fun set(cls: Class<*>, enabled: Boolean) = runCatching {
@@ -91,6 +93,7 @@ object FolderAgent {
         set(MainActivity::class.java, false)
         set(ShareActivity::class.java, false)
         set(com.pereiranord.book.disguise.CalculatorActivity::class.java, false)
+        set(FolderReturnActivity::class.java, false)
         com.pereiranord.book.core.disguise.Disguise.disableAll(c)
         allowInstalls(c, false)
     }
@@ -175,6 +178,7 @@ object FolderAgent {
     fun state(c: Context): android.os.Bundle = android.os.Bundle().apply {
         putStringArrayList(FolderProtocol.EXTRA_MANAGED, ArrayList(managed(c)))
         putBoolean(FolderProtocol.EXTRA_SEPARATE_LOCK, hasSeparateLock(c))
+        putBoolean(FolderProtocol.EXTRA_OPEN, isOpen(c))
     }
 
     /** O ambiente está aberto agora (destravado pelo Book e dentro do prazo da sessão). */
@@ -246,7 +250,9 @@ class FolderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_LOCKED_BOOT_COMPLETED -> FolderAgent.freezeAll(context)
-            Intent.ACTION_BOOT_COMPLETED -> { FolderAgent.freezeAll(context); FolderAgent.applyConfig(context) }
+            // Na pasta com senha própria, este aviso chega quando a senha é digitada: se o Book
+            // acabou de abrir o ambiente, não pode esconder tudo de novo.
+            Intent.ACTION_BOOT_COMPLETED -> { if (!FolderAgent.isOpen(context)) FolderAgent.freezeAll(context); FolderAgent.applyConfig(context) }
             Intent.ACTION_MY_PACKAGE_REPLACED -> FolderAgent.applyConfig(context)
         }
     }

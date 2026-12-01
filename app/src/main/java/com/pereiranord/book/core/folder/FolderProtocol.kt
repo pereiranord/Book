@@ -26,6 +26,9 @@ object FolderProtocol {
     /** Resultado de UNFREEZE: link do canal de controle (com permissão) e estado da pasta. */
     const val EXTRA_SEPARATE_LOCK = "separateLock"
     const val EXTRA_MANAGED = "managed"
+    const val EXTRA_OPEN = "open"
+    /** Da pasta para o Book de fora: "a senha da pasta foi digitada, volte para a frente". */
+    const val ACTION_RETURN = "com.pereiranord.book.action.FOLDER_RETURN"
     const val MAX_SKEW_MS = 5 * 60_000L
 
     enum class Cmd(val needsSignature: Boolean) {

@@ -148,7 +148,7 @@ object FolderClient {
 
     /** Estado da pasta (apps do ambiente, senha própria). null se a pasta está trancada com a chave fora da memória. */
     fun state(c: Context): FolderState? = callControl(c, FolderControlProvider.METHOD_STATE)?.let {
-        FolderState(it.getStringArrayList(FolderProtocol.EXTRA_MANAGED)?.toSet().orEmpty(), it.getBoolean(FolderProtocol.EXTRA_SEPARATE_LOCK))
+        FolderState(it.getStringArrayList(FolderProtocol.EXTRA_MANAGED)?.toSet().orEmpty(), it.getBoolean(FolderProtocol.EXTRA_SEPARATE_LOCK), it.getBoolean(FolderProtocol.EXTRA_OPEN))
     }
 
     @Volatile private var lastLock = 0L
@@ -186,7 +186,7 @@ object FolderClient {
     }
 }
 
-data class FolderState(val managed: Set<String>, val separateLock: Boolean)
+data class FolderState(val managed: Set<String>, val separateLock: Boolean, val open: Boolean)
 
 /**
  * Entrega arquivos para o Book da pasta segura, com links de uso único que expiram em 10 min.

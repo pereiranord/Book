@@ -93,10 +93,17 @@ class FolderCommandActivity : Activity() {
                 FolderAgent.unfreezeAll(this, until)
                 // Devolve ao Book de fora o canal de controle (permissão permanente só para ele)
                 // e o estado da pasta.
-                val result = Intent().setData(FolderControlProvider.uri(this))
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                    .putExtras(FolderAgent.state(this))
-                setResult(RESULT_OK, result)
+                val grant = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                if (callingActivity != null) {
+                    setResult(RESULT_OK, Intent().setData(FolderControlProvider.uri(this)).addFlags(grant).putExtras(FolderAgent.state(this)))
+                } else {
+                    // Chegou depois da tela de senha da pasta (o Android reabre o comando sem
+                    // quem pediu): traz o Book de volta para a frente, já com o canal de controle.
+                    runCatching {
+                        startActivity(Intent(FolderProtocol.ACTION_RETURN).addCategory(Intent.CATEGORY_DEFAULT)
+                            .setData(FolderControlProvider.uri(this)).addFlags(grant or Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
                 finish()
             }
             FolderProtocol.Cmd.SET_LOCK -> {
@@ -239,5 +246,29 @@ class FolderInstallReceiver : BroadcastReceiver() {
             val code = if (op == OP_INSTALL) sessionId else 900_000 + ((pkg?.hashCode() ?: 0) and 0xffff)
             return PendingIntent.getBroadcast(c, code, i, flags).intentSender
         }
+    }
+}
+
+
+/**
+ * Lado de FORA: recebe da pasta o aviso "senha da pasta digitada" e traz o Book para a frente.
+ * Só aceita o canal de controle se ele for mesmo da pasta do Book (o Android confirma a
+ * permissão); qualquer outro app que abra esta tela só consegue trazer o Book para a frente.
+ */
+class FolderReturnActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        intent?.data?.let { uri ->
+            val authority = uri.authority.orEmpty()
+            if (authority.substringAfter('@') == "$packageName.folderctl") {
+                val ok = runCatching {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION); true
+                }.getOrDefault(false)
+                if (ok) FolderClient.saveControl(this, uri)
+            }
+        }
+        Environment.unlockReturned()
+        startActivity(Intent(this, com.pereiranord.book.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        finish()
     }
 }
