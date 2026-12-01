@@ -65,4 +65,6 @@ data class FolderData(
     val baseline: List<String>? = null,
     /** Já explicou que a 1ª instalação na pasta pede uma permissão do Android. */
     val installHintShown: Boolean = false,
+    /** Última informação da pasta: tem senha própria (dados criptografados ao trancar). */
+    val separateLock: Boolean? = null,
 )

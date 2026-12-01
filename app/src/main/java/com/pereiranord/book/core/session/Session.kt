@@ -108,6 +108,7 @@ object Session {
 
     fun lock(reason: LockReason = LockReason.MANUAL) {
         timerJob?.cancel(); backgroundJob?.cancel()
+        externalUntil = 0; externalForEnvironment = false
         val s = _state.value
         _lockReason.value = reason
         if (s is State.Unlocked) {
@@ -136,8 +137,20 @@ object Session {
      * permissão), para não trancar no meio. Vale no máximo [maxMs]: se a pessoa sair por ali
      * (ex.: apertar Início no seletor), o cofre tranca quando o prazo acabar.
      */
-    fun beginExternal(maxMs: Long = 10 * 60_000L) {
+    fun beginExternal(maxMs: Long = 10 * 60_000L, forEnvironment: Boolean = false) {
         externalUntil = BootInfo.elapsed() + maxMs
+        externalForEnvironment = forEnvironment
+    }
+
+    @Volatile private var externalForEnvironment = false
+
+    /** Uma tela do sistema aberta pelo Book (seletor, permissão, instalador) está na frente. */
+    fun systemScreenActive(): Boolean = externalActive() && !externalForEnvironment
+
+    /** Quanto falta para a sessão acabar (0 se trancado). */
+    fun remainingMs(): Long {
+        val s = _state.value as? State.Unlocked ?: return 0
+        return (s.deadlineElapsed - BootInfo.elapsed()).coerceAtLeast(0)
     }
 
     /** A tela do sistema terminou. Se o Book continua em segundo plano, volta a contar o bloqueio normal. */

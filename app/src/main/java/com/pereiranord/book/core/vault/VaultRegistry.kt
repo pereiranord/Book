@@ -19,6 +19,9 @@ object VaultRegistry {
 
     fun vaultsRoot(): File = File(root, "v")
 
+    /** Nome da pasta de um cofre (derivado da chave; não revela nada sem ela). */
+    fun dirNameFor(mk: ByteArray): String = Kdf.hkdf(mk, "book.dir.v1", 8).joinToString("") { "%02x".format(it) }
+
     @Synchronized
     fun acquire(payload: SlotPayload): Vault {
         open[payload.vaultId]?.let { v ->
@@ -27,8 +30,7 @@ object VaultRegistry {
             }
         }
         val mk = payload.mk.unb64()
-        val dirName = Kdf.hkdf(mk, "book.dir.v1", 8).joinToString("") { "%02x".format(it) }
-        val v = Vault(payload.vaultId, File(vaultsRoot(), dirName), mk)
+        val v = Vault(payload.vaultId, File(vaultsRoot(), dirNameFor(mk)), mk, isDecoy = payload.role == SlotPayload.ROLE_DECOY)
         mk.wipe()
         v.load()
         v.cleanupParts()

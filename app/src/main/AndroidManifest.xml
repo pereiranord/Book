@@ -33,6 +33,19 @@
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Cofre de apps: saber quando você sai do ambiente (só o app da frente, nada é guardado)
+         e manter o vigia ativo enquanto o cofre de apps está aberto. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <!-- Gerenciador de arquivos: procurar duplicados em todo o armazenamento (Android 11+). -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+
     <!-- Para listar os apps instalados que podem ser copiados/clonados (só apps com ícone). -->
     <queries>
         <intent>
@@ -152,6 +165,22 @@
         <receiver
             android:name=".core.folder.FolderFreezeReceiver"
             android:exported="false" />
+
+        <!-- Canal de controle da pasta (alcançável só pelo próprio Book, com permissão de URI). -->
+        <provider
+            android:name=".core.folder.FolderControlProvider"
+            android:authorities="${applicationId}.folderctl"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <service
+            android:name=".core.folder.EnvironmentGuard"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Tranca o ambiente privado (cofre de apps) assim que o usuário sai dele" />
+        </service>
 
         <receiver
             android:name=".core.folder.FolderInstallReceiver"

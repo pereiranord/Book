@@ -79,10 +79,29 @@ object FolderClient {
         split: Boolean = false,
         label: String? = null,
     ): Boolean {
+        val intent = commandIntent(c, cmd, secretB64, pkg, until, uris, split, label) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { c.startActivity(intent); true }.getOrDefault(false)
+    }
+
+    /**
+     * Monta o comando assinado. Sem FLAG_ACTIVITY_NEW_TASK, para poder ser aberto "esperando
+     * resposta" (o destravamento devolve o canal de controle e o estado da pasta).
+     */
+    fun commandIntent(
+        c: Context,
+        cmd: FolderProtocol.Cmd,
+        secretB64: String?,
+        pkg: String? = null,
+        until: Long = 0,
+        uris: List<Uri> = emptyList(),
+        split: Boolean = false,
+        label: String? = null,
+    ): Intent? {
         val ts = System.currentTimeMillis()
         val nonce = Rand.hex(12)
         val intent = Intent(FolderProtocol.ACTION).addCategory(Intent.CATEGORY_DEFAULT)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             .putExtra(FolderProtocol.EXTRA_CMD, cmd.name)
             .putExtra(FolderProtocol.EXTRA_UNTIL, until)
             .putExtra(FolderProtocol.EXTRA_TS, ts)
@@ -97,12 +116,77 @@ object FolderClient {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         if (cmd.needsSignature) {
-            val secret = secretB64?.let { runCatching { it.unb64() }.getOrNull() } ?: return false
+            val secret = secretB64?.let { runCatching { it.unb64() }.getOrNull() } ?: return null
             intent.putExtra(FolderProtocol.EXTRA_SIG, FolderProtocol.sign(secret, FolderProtocol.payload(cmd, pkg, until, ts, nonce, uris.size)))
         }
-        return runCatching { c.startActivity(intent); true }.getOrDefault(false)
+        return intent
+    }
+
+    // ===== Canal de controle (funciona com o Book em segundo plano) =====
+
+    private fun prefs(c: Context) = c.getSharedPreferences("folder_client", Context.MODE_PRIVATE)
+
+    fun controlUri(c: Context): Uri? = prefs(c).getString("ctl", null)?.let(Uri::parse)
+
+    /** Guarda o canal que a pasta entregou ao destravar (permissão permanente, só para o Book). */
+    fun saveControl(c: Context, uri: Uri?) {
+        uri ?: return
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { c.contentResolver.takePersistableUriPermission(uri, flags) }
+        prefs(c).edit().putString("ctl", uri.toString()).apply()
+    }
+
+    fun forgetControl(c: Context) {
+        controlUri(c)?.let { u -> runCatching { c.contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
+        prefs(c).edit().remove("ctl").apply()
+    }
+
+    private fun callControl(c: Context, method: String): android.os.Bundle? {
+        val uri = controlUri(c) ?: return null
+        return runCatching { c.contentResolver.call(uri, method, null, null) }.getOrNull()
+    }
+
+    /** Estado da pasta (apps do ambiente, senha própria). null se a pasta está trancada com a chave fora da memória. */
+    fun state(c: Context): FolderState? = callControl(c, FolderControlProvider.METHOD_STATE)?.let {
+        FolderState(it.getStringArrayList(FolderProtocol.EXTRA_MANAGED)?.toSet().orEmpty(), it.getBoolean(FolderProtocol.EXTRA_SEPARATE_LOCK))
+    }
+
+    @Volatile private var lastLock = 0L
+
+    /**
+     * Tranca o cofre de apps AGORA, de qualquer lugar (inclusive com o Book em segundo plano).
+     * Roda numa thread própria. Se o canal ainda não existe (pasta criada em versão antiga) e o
+     * Book está na frente, cai no comando antigo.
+     */
+    fun lockEnvironment(c: Context, onDone: ((Boolean) -> Unit)? = null) {
+        if (!exists(c)) { onDone?.invoke(true); return }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastLock < 1_500 && onDone == null) return
+        lastLock = now
+        val app = c.applicationContext
+        thread(name = "book-env-lock") {
+            var ok = callControl(app, FolderControlProvider.METHOD_LOCK) != null
+            if (!ok && controlUri(app) == null) ok = send(app, FolderProtocol.Cmd.FREEZE, null)
+            onDone?.invoke(ok)
+        }
+    }
+
+    /** Abre um app do ambiente pelo Book (o único caminho: fora dele os apps estão escondidos). */
+    fun launch(c: Context, component: android.content.ComponentName): Boolean {
+        val user = profile(c) ?: return false
+        return runCatching { c.getSystemService(LauncherApps::class.java).startMainActivity(component, user, null, null); true }.getOrDefault(false)
+    }
+
+    /** Apps abertos (destravados) dentro da pasta, com ícone e nome. */
+    fun visibleActivities(c: Context): List<android.content.pm.LauncherActivityInfo> {
+        val user = profile(c) ?: return emptyList()
+        return runCatching {
+            c.getSystemService(LauncherApps::class.java).getActivityList(null, user).filter { it.applicationInfo.packageName != c.packageName }
+        }.getOrDefault(emptyList())
     }
 }
+
+data class FolderState(val managed: Set<String>, val separateLock: Boolean)
 
 /**
  * Entrega arquivos para o Book da pasta segura, com links de uso único que expiram em 10 min.

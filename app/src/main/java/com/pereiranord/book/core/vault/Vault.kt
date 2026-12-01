@@ -33,6 +33,8 @@ class Vault internal constructor(
     val id: String,
     val dir: File,
     masterKey: ByteArray,
+    /** Aberto com a senha do cofre falso: esconde tudo que poderia revelar o verdadeiro. */
+    val isDecoy: Boolean = false,
 ) {
     private val mk = masterKey.copyOf()
     private val metaKey = Kdf.hkdf(mk, "book.meta.v1")

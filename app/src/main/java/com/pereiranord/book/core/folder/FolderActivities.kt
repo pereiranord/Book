@@ -87,8 +87,24 @@ class FolderCommandActivity : Activity() {
         }
         val label = intent.getStringExtra(FolderProtocol.EXTRA_LABEL) ?: pkg.orEmpty()
         when (cmd) {
-            FolderProtocol.Cmd.FREEZE -> { FolderAgent.freezeAll(this); finish() }
-            FolderProtocol.Cmd.UNFREEZE -> { FolderAgent.unfreezeAll(this, until); finish() }
+            FolderProtocol.Cmd.FREEZE -> { FolderAgent.lockEnvironment(this); finish() }
+            FolderProtocol.Cmd.UNFREEZE -> {
+                // Chega aqui só depois da senha da pasta (o Android pede antes, se ela estiver trancada).
+                FolderAgent.unfreezeAll(this, until)
+                // Devolve ao Book de fora o canal de controle (permissão permanente só para ele)
+                // e o estado da pasta.
+                val result = Intent().setData(FolderControlProvider.uri(this))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    .putExtras(FolderAgent.state(this))
+                setResult(RESULT_OK, result)
+                finish()
+            }
+            FolderProtocol.Cmd.SET_LOCK -> {
+                // Tela do próprio Android para criar a senha da pasta (separada da do celular).
+                runCatching { startActivity(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { toast("Este aparelho não abriu a tela de senha da pasta.") }
+                finish()
+            }
             FolderProtocol.Cmd.CLONE -> {
                 if (pkg != null && FolderAgent.cloneExisting(this, pkg)) {
                     FolderAgent.scheduleFreeze(this, until)
@@ -197,9 +213,8 @@ class FolderInstallReceiver : BroadcastReceiver() {
                 val pkg = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)
                 if (pkg != null && op == OP_INSTALL) {
                     FolderAgent.addManaged(context, pkg)
-                    FolderAgent.setHidden(context, pkg, false)
-                    val until = context.getSharedPreferences("folder_agent", Context.MODE_PRIVATE).getLong("pendingUntil", 0)
-                    FolderAgent.scheduleFreeze(context, if (until > System.currentTimeMillis()) until else System.currentTimeMillis() + 10 * 60_000L)
+                    // Só aparece se o ambiente continua aberto; senão já nasce escondido.
+                    FolderAgent.setHidden(context, pkg, !FolderAgent.isOpen(context))
                 }
                 if (op == OP_UNINSTALL) intent.getStringExtra(EXTRA_PKG)?.let { FolderAgent.removeManaged(context, it) }
                 if (op == OP_INSTALL) "Pronto: app instalado na pasta segura." else "App removido da pasta segura."

@@ -2,6 +2,13 @@ package com.pereiranord.book.ui.apps
 
 import android.app.Activity
 import android.content.Intent
+import androidx.lifecycle.withResumed
+import androidx.lifecycle.repeatOnLifecycle
+import com.pereiranord.book.ui.components.findActivity
+import com.pereiranord.book.ui.components.InfoBanner
+import com.pereiranord.book.core.folder.Environment
+import androidx.compose.foundation.combinedClickable
+import android.content.ComponentName
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -37,6 +44,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderSpecial
 import androidx.compose.material.icons.outlined.InstallMobile
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Work
@@ -115,6 +123,9 @@ private sealed interface AppSheet {
     data class InFolder(val app: FolderApp) : AppSheet
 }
 
+/** Um app do ambiente aberto (ícone vivo, vindo do Android). */
+private data class EnvApp(val packageName: String, val label: String, val component: ComponentName, val icon: ImageBitmap?)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(nav: NavHostController) {
@@ -125,18 +136,20 @@ fun AppsScreen(nav: NavHostController) {
     val folder by vault.folder.value.collectAsState()
     val index by vault.index.collectAsState()
     val installState by ApkVault.state.collectAsState()
+    val envOpen by Environment.open.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var exists by remember { mutableStateOf(FolderClient.exists(context)) }
-    var visible by remember { mutableStateOf(setOf<String>()) }
+    var envApps by remember { mutableStateOf(emptyList<EnvApp>()) }
+    var usageOk by remember { mutableStateOf(Environment.hasUsageAccess(context)) }
     var sheet by remember { mutableStateOf<AppSheet?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var explainCreate by remember { mutableStateOf(false) }
+    var explainUsage by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var installHint by remember { mutableStateOf<(() -> Unit)?>(null) }
-    /** Apps sendo removidos da pasta (pacote → quando): não voltam para a lista enquanto isso. */
-    val removing = remember { mutableMapOf<String, Long>() }
     val icons = remember { mutableStateMapOf<String, ImageBitmap?>() }
     val supported = remember { FolderClient.supported(context) }
+    val owned = exists && folder.secret != null && !vault.isDecoy
 
     val installed by produceState(emptyList<InstalledApp>()) { value = withContext(Dispatchers.IO) { InstalledApps.list(context) } }
     val apks = remember(index) { index.live.filter { ApkMime.isApk(it) }.sortedByDescending { it.addedAt } }
@@ -145,37 +158,46 @@ fun AppsScreen(nav: NavHostController) {
         runCatching { InstalledApps.icon(context, pkg)?.toBitmap(96, 96)?.asImageBitmap() }.getOrNull()
     }
 
-    // Acompanha a pasta: quais apps estão liberados e quais apareceram depois de instalar.
-    LaunchedEffect(Unit) {
-        while (isActive) {
+    // Ao voltar para a tela: confere permissão de detecção e o estado da pasta.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            usageOk = Environment.hasUsageAccess(context)
             exists = FolderClient.exists(context)
-            val now = if (exists) FolderClient.visiblePackages(context) else emptySet()
-            visible = now
-            // Guarda os apps que a pasta trouxe ao ser criada; dali em diante, todo app novo que
-            // aparecer nela foi o Book que colocou (mesmo se o Book tiver sido fechado no meio).
-            val base = folder.baseline
-            if (exists && base == null) {
-                vault.folder.update { d -> if (d.baseline == null) d.copy(baseline = (now - d.apps.map { it.packageName }.toSet()).toList()) else d }
+            if (owned) withContext(Dispatchers.IO) { FolderClient.state(context) }?.let { st ->
+                if (folder.separateLock != st.separateLock) vault.folder.update { it.copy(separateLock = st.separateLock) }
             }
-            val known = folder.apps.map { it.packageName }.toSet()
-            val nowMs = SystemClock.elapsedRealtime()
-            removing.entries.removeAll { nowMs - it.value > 120_000 }
-            val newOnes = if (base != null) now - base.toSet() - known - removing.keys else emptySet()
-            if (newOnes.isNotEmpty()) {
-                val user = FolderClient.profile(context)
-                val la = context.getSystemService(android.content.pm.LauncherApps::class.java)
-                val adds = newOnes.mapNotNull { pkg ->
-                    val info = runCatching { la.getActivityList(pkg, user).firstOrNull() }.getOrNull() ?: return@mapNotNull null
-                    val png = runCatching { InstalledApps.iconPng(info.getIcon(0), 96)?.b64() }.getOrNull()
-                    FolderApp(pkg, info.label.toString(), png, System.currentTimeMillis())
+        }
+    }
+
+    // Com o ambiente aberto: lista os apps vivos dele e guarda nomes/ícones para mostrar quando trancado.
+    LaunchedEffect(envOpen, owned) {
+        if (!envOpen || !owned) { envApps = emptyList(); return@LaunchedEffect }
+        while (isActive) {
+            val list = withContext(Dispatchers.IO) {
+                FolderClient.visibleActivities(context).distinctBy { it.applicationInfo.packageName }.map { a ->
+                    EnvApp(a.applicationInfo.packageName, a.label.toString(), a.componentName,
+                        runCatching { a.getBadgedIcon(0).toBitmap(112, 112).asImageBitmap() }.getOrNull())
+                }.sortedBy { it.label.lowercase() }
+            }
+            envApps = list
+            val known = folder.apps.associateBy { it.packageName }
+            if (list.map { it.packageName }.toSet() != known.keys) {
+                val snapshot = withContext(Dispatchers.IO) {
+                    FolderClient.visibleActivities(context).distinctBy { it.applicationInfo.packageName }.map { a ->
+                        val pkg = a.applicationInfo.packageName
+                        known[pkg] ?: FolderApp(pkg, a.label.toString(),
+                            runCatching { InstalledApps.iconPng(a.getIcon(0), 96)?.b64() }.getOrNull(), System.currentTimeMillis())
+                    }
                 }
-                if (adds.isNotEmpty()) {
-                    vault.folder.update { d -> d.copy(apps = d.apps + adds.filter { a -> d.apps.none { it.packageName == a.packageName } }) }
-                    Session.endExternal() // a instalação na pasta terminou
-                    launch { snackbar.showSnackbar(adds.joinToString { it.label } + " entrou na pasta segura") }
+                val added = snapshot.map { it.packageName } - known.keys
+                vault.folder.update { it.copy(apps = snapshot) }
+                if (added.isNotEmpty()) {
+                    Session.endExternal() // a instalação/clonagem terminou
+                    launch { snackbar.showSnackbar(snapshot.filter { it.packageName in added }.joinToString { it.label } + " entrou no cofre de apps") }
                 }
             }
-            delay(2500)
+            delay(1500)
         }
     }
 
@@ -211,7 +233,7 @@ fun AppsScreen(nav: NavHostController) {
     val provisionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         Session.endExternal()
         scope.launch {
-            snackbar.showSnackbar(if (r.resultCode == Activity.RESULT_OK) "Pasta segura criada. Ela aparece como \"Trabalho\" no launcher." else "A pasta segura não foi criada.")
+            snackbar.showSnackbar(if (r.resultCode == Activity.RESULT_OK) "Cofre de apps criado. Agora defina a senha própria dele." else "O cofre de apps não foi criado.")
         }
     }
 
@@ -219,40 +241,81 @@ fun AppsScreen(nav: NavHostController) {
         scope.launch {
             val secret = FolderClient.newSecret()
             vault.folder.update { FolderData(secret = secret) }
+            FolderClient.forgetControl(context)
             Session.beginExternal(20 * 60_000L)
             runCatching { provisionLauncher.launch(FolderClient.provisionIntent(context, secret)) }
-                .onFailure { Session.endExternal(); snackbar.showSnackbar("Este aparelho não abriu a criação da pasta.") }
+                .onFailure { Session.endExternal(); snackbar.showSnackbar("Este aparelho não abriu a criação do cofre de apps.") }
+        }
+    }
+
+    // Destravar: o Android pede a senha própria da pasta (se houver) e a pasta devolve o canal de controle.
+    val unlockLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        Session.endExternal()
+        busy = null
+        if (r.resultCode == Activity.RESULT_OK) {
+            FolderClient.saveControl(context, r.data?.data)
+            val sep = r.data?.getBooleanExtra(FolderProtocol.EXTRA_SEPARATE_LOCK, false) ?: false
+            scope.launch {
+                if (folder.separateLock != sep) vault.folder.update { it.copy(separateLock = sep) }
+                // Só começa a vigiar com o Book de volta na tela (o Android exige).
+                context.findActivity()?.let { (it as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.withResumed { } }
+                Environment.opened(context)
+            }
+        } else {
+            scope.launch { snackbar.showSnackbar("O cofre de apps continua trancado.") }
+        }
+    }
+
+    val usageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        Session.endExternal()
+        usageOk = Environment.hasUsageAccess(context)
+    }
+
+    fun askUsageAccess() {
+        Session.beginExternal(5 * 60_000L)
+        runCatching { usageLauncher.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            .onFailure { Session.endExternal(); scope.launch { snackbar.showSnackbar("Abra Configurações → Apps → Acesso especial → Acesso ao uso e permita o Book.") } }
+    }
+
+    fun openEnvironment() {
+        if (!usageOk) { explainUsage = true; return }
+        val intent = FolderClient.commandIntent(context, FolderProtocol.Cmd.UNFREEZE, folder.secret, until = sessionUntil())
+        if (intent == null) { scope.launch { snackbar.showSnackbar("Este cofre não tem a chave da pasta.") }; return }
+        busy = "unlock"
+        // A tela de senha da pasta é do Android: o Book não tranca enquanto ela está aberta (até 3 min).
+        Session.beginExternal(3 * 60_000L)
+        runCatching { unlockLauncher.launch(intent) }
+            .onFailure { busy = null; Session.endExternal(); scope.launch { snackbar.showSnackbar("O cofre de apps não respondeu.") } }
+    }
+
+    fun lockEnvironmentNow() {
+        Environment.lockAll(context, lockBook = false) { ok ->
+            scope.launch { snackbar.showSnackbar(if (ok) "Cofre de apps trancado" else "Não foi possível falar com o cofre de apps") }
         }
     }
 
     fun send(cmd: FolderProtocol.Cmd, pkg: String? = null, uris: List<Uri> = emptyList(), split: Boolean = false, label: String? = null): Boolean {
         val ok = FolderClient.send(context, cmd, folder.secret, pkg, sessionUntil(), uris, split, label)
-        if (!ok) scope.launch { snackbar.showSnackbar("A pasta segura não respondeu.") }
+        if (!ok) scope.launch { snackbar.showSnackbar("O cofre de apps não respondeu.") }
         return ok
     }
 
-    // O app só entra na lista da pasta quando aparece de verdade lá (o laço acima confere).
     // Antes da 1ª instalação na pasta: avisa da permissão que o Android vai pedir.
     fun withInstallHint(action: () -> Unit) {
         if (folder.installHintShown) action() else installHint = action
     }
 
-    fun cloneToFolder(app: InstalledApp) {
+    fun requireOpen(action: () -> Unit) {
+        if (envOpen) action() else scope.launch { snackbar.showSnackbar("Abra o cofre de apps primeiro") }
+    }
+
+    fun cloneToFolder(app: InstalledApp) = requireOpen {
         if (app.system) {
             // App do sistema: a pasta só precisa ativar a cópia que já vem no Android.
-            if (send(FolderProtocol.Cmd.CLONE, app.packageName, label = app.label) && app.packageName in folder.baseline.orEmpty()) {
-                // A pasta já tinha esse app desde a criação: passa a ser administrado pelo Book.
-                scope.launch(Dispatchers.IO) {
-                    val png = runCatching { InstalledApps.iconPng(InstalledApps.icon(context, app.packageName), 96)?.b64() }.getOrNull()
-                    vault.folder.update { d ->
-                        if (d.apps.any { it.packageName == app.packageName }) d
-                        else d.copy(apps = d.apps + FolderApp(app.packageName, app.label, png, System.currentTimeMillis()))
-                    }
-                }
-            }
+            send(FolderProtocol.Cmd.CLONE, app.packageName, label = app.label)
         } else {
             // App baixado: a pasta instala os mesmos arquivos do app (o Android pede confirmação).
-            if (app.parts.isEmpty()) { scope.launch { snackbar.showSnackbar("Não foi possível ler os arquivos deste app.") }; return }
+            if (app.parts.isEmpty()) { scope.launch { snackbar.showSnackbar("Não foi possível ler os arquivos deste app.") }; return@requireOpen }
             withInstallHint {
                 val uris = app.parts.map { VaultFileProvider.uriFor(context, it) }
                 Session.beginExternal(5 * 60_000L)
@@ -261,10 +324,16 @@ fun AppsScreen(nav: NavHostController) {
         }
     }
 
-    fun installApkToFolder(item: VaultItem) = withInstallHint {
-        val uri = VaultFileProvider.uriFor(context, vault, item) ?: return@withInstallHint
-        Session.beginExternal(5 * 60_000L)
-        if (!send(FolderProtocol.Cmd.INSTALL, uris = listOf(uri), split = ApkMime.isSplitBundle(item), label = item.extra["label"] ?: item.name)) Session.endExternal()
+    fun installApkToFolder(item: VaultItem) = requireOpen {
+        withInstallHint {
+            val uri = VaultFileProvider.uriFor(context, vault, item) ?: return@withInstallHint
+            Session.beginExternal(5 * 60_000L)
+            if (!send(FolderProtocol.Cmd.INSTALL, uris = listOf(uri), split = ApkMime.isSplitBundle(item), label = item.extra["label"] ?: item.name)) Session.endExternal()
+        }
+    }
+
+    fun launchEnvApp(app: EnvApp) {
+        if (!Environment.launch(context, app.component)) scope.launch { snackbar.showSnackbar("Não foi possível abrir ${app.label}") }
     }
 
     Scaffold(
@@ -272,60 +341,107 @@ fun AppsScreen(nav: NavHostController) {
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("Apps e pasta segura") },
+                title = { Text(if (vault.isDecoy) "Apps" else "Cofre de aplicativos") },
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = BookColors.Background),
             )
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 140.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // ===== Pasta segura =====
-            item {
-                Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).border(1.dp, BookColors.Outline, CardShape).padding(16.dp)) {
+            // ===== Ambiente privado (cofre de apps) =====
+            if (!vault.isDecoy) item {
+                Column(Modifier.fillMaxWidth().background(BookColors.Surface, CardShape).border(1.dp, if (envOpen) BookColors.Blue else BookColors.Outline, CardShape).padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.FolderSpecial, null, tint = BookColors.BlueSoft)
+                        Icon(if (envOpen) Icons.Outlined.LockOpen else Icons.Outlined.Lock, null, tint = BookColors.BlueSoft)
                         Spacer(Modifier.width(10.dp))
-                        Text("Pasta segura", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (exists) Text(if (visible.any { v -> folder.apps.any { it.packageName == v } }) "Liberada" else "Congelada",
-                            style = MaterialTheme.typography.labelMedium, color = BookColors.TextMuted)
+                        Text("Ambiente privado", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (owned) Text(if (envOpen) "Aberto" else "Trancado", style = MaterialTheme.typography.labelMedium, color = if (envOpen) BookColors.BlueSoft else BookColors.TextMuted)
                     }
                     Spacer(Modifier.height(6.dp))
                     when {
                         !supported -> Text("Este aparelho não permite criar uma área separada (perfil de trabalho).", color = BookColors.TextMuted, style = MaterialTheme.typography.bodySmall)
                         !exists -> {
-                            Text("Uma área separada do Android onde ficam os apps clonados, com dados próprios. O Book congela esses apps quando o cofre tranca.",
+                            Text("Um segundo espaço do Android, só seu: apps instalados aqui têm dados, contas e arquivos próprios, separados do celular. " +
+                                "Eles só abrem por dentro do Book e somem assim que você sai.",
                                 style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
                             Spacer(Modifier.height(10.dp))
-                            if (FolderClient.canCreate(context)) Button(onClick = { explainCreate = true }) { Text("Criar pasta segura") }
-                            else Text("O Android não permite criar agora (talvez já exista um perfil de trabalho, como o do emprego ou a Pasta Segura da Samsung).",
+                            if (FolderClient.canCreate(context)) Button(onClick = { explainCreate = true }) { Text("Criar cofre de apps") }
+                            else Text("O Android não permite criar agora (talvez já exista um perfil de trabalho, como o do emprego).",
                                 style = MaterialTheme.typography.bodySmall, color = BookColors.Warning)
                         }
                         folder.secret == null -> Text(
-                            "Existe uma pasta, mas ela não pertence a este cofre. Para recriar, remova o perfil de trabalho em Configurações do Android → Contas.",
+                            "Existe um perfil de trabalho, mas ele não pertence a este cofre. Para recriar, remova o perfil em Configurações do Android → Contas.",
                             style = MaterialTheme.typography.bodySmall, color = BookColors.Warning,
                         )
                         else -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { if (send(FolderProtocol.Cmd.UNFREEZE)) scope.launch { snackbar.showSnackbar("Apps liberados até o fim da sessão") } }) {
-                                    Icon(Icons.Outlined.LockOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Liberar")
+                            if (envOpen) {
+                                Text("Use os apps abaixo. Ao sair do Book ou dos apps (tela inicial, outro app, tela apagada, fim da sessão), tudo tranca sozinho.",
+                                    style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedButton(onClick = { lockEnvironmentNow() }) {
+                                    Icon(Icons.Outlined.Lock, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Trancar agora")
                                 }
-                                OutlinedButton(onClick = { if (send(FolderProtocol.Cmd.FREEZE)) scope.launch { snackbar.showSnackbar("Apps da pasta congelados") } }) {
-                                    Icon(Icons.Outlined.AcUnit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Congelar")
+                            } else {
+                                Text("Trancado: os apps estão escondidos e encerrados. Não aparecem no launcher nem abrem por atalho.",
+                                    style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+                                Spacer(Modifier.height(10.dp))
+                                Button(onClick = { openEnvironment() }, enabled = busy == null) {
+                                    Icon(Icons.Outlined.LockOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Abrir cofre de apps")
                                 }
                             }
-                            Text("Liberados, os apps aparecem na aba \"Trabalho\" do launcher (com maleta). Eles congelam sozinhos no fim da sessão e na hora quando você tranca o Book.",
-                                style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted, modifier = Modifier.padding(top = 8.dp))
                         }
                     }
                 }
             }
-            if (exists && folder.secret != null) {
-                if (folder.apps.isEmpty()) item { Text("Nenhum app na pasta ainda. Clone um app abaixo ou instale um APK do cofre.", color = BookColors.TextMuted, style = MaterialTheme.typography.bodySmall) }
-                items(folder.apps, key = { "f-" + it.packageName }) { a ->
-                    val bmp = remember(a.icon) { a.icon?.let { runCatching { val b = it.unb64(); BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull() } }
-                    AppRow(bmp, a.label, if (a.packageName in visible) "Liberado" else "Congelado", Icons.Outlined.Work) { sheet = AppSheet.InFolder(a) }
+            // Avisos de proteção (detecção de saída e senha própria).
+            if (owned) {
+                if (!usageOk) item {
+                    InfoBanner("Para trancar sozinho quando você sai, o Book precisa do \"Acesso ao uso\" (ele só vê qual app está na frente; nada é guardado).", warning = true) {
+                        TextButton(onClick = { explainUsage = true }) { Text("Permitir") }
+                    }
                 }
-                item { TextButton(onClick = { confirmDelete = true }) { Text("Apagar pasta segura", color = BookColors.Danger) } }
+                item {
+                    if (folder.separateLock == true) {
+                        InfoBanner("Senha própria ativa: ao trancar, o Android tira da memória a chave que descriptografa os dados dos apps do cofre.")
+                    } else {
+                        InfoBanner("Sem senha própria: ao trancar, os apps somem e são encerrados, mas os dados deles ficam protegidos só pela criptografia normal do celular. " +
+                            "Crie a senha do cofre de apps para a proteção completa (você pode usar biometria nela, se o aparelho permitir).", warning = true) {
+                            TextButton(onClick = {
+                                requireOpen {
+                                    Session.beginExternal(5 * 60_000L)
+                                    if (!send(FolderProtocol.Cmd.SET_LOCK)) Session.endExternal()
+                                }
+                            }) { Text("Criar senha") }
+                        }
+                    }
+                }
+            }
+
+            // ===== Tela inicial do ambiente (launcher interno) =====
+            if (owned) {
+                item { SectionTitle(if (envOpen) "Apps do cofre" else "Apps do cofre (trancados)") }
+                val cells: List<Any> = if (envOpen) envApps else folder.apps
+                if (cells.isEmpty()) item {
+                    Text(if (envOpen) "Nenhum app ainda. Clone um app do celular abaixo, instale um APK do cofre ou use a Play Store de dentro do cofre (com outra conta)." else "Nenhum app no cofre ainda.",
+                        color = BookColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                items(cells.chunked(4), key = { row -> "row-" + row.joinToString { (it as? EnvApp)?.packageName ?: (it as FolderApp).packageName } }) { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { cell ->
+                            when (cell) {
+                                is EnvApp -> LauncherCell(cell.icon, cell.label, dim = false, modifier = Modifier.weight(1f),
+                                    onClick = { launchEnvApp(cell) },
+                                    onLongClick = { folder.apps.firstOrNull { it.packageName == cell.packageName }?.let { sheet = AppSheet.InFolder(it) } })
+                                is FolderApp -> {
+                                    val bmp = remember(cell.icon) { cell.icon?.let { runCatching { val b = it.unb64(); BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull() } }
+                                    LauncherCell(bmp, cell.label, dim = true, modifier = Modifier.weight(1f), onClick = { openEnvironment() }, onLongClick = null)
+                                }
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                item { TextButton(onClick = { confirmDelete = true }) { Text("Apagar cofre de apps", color = BookColors.Danger) } }
             }
 
             // ===== APKs no cofre =====
@@ -370,7 +486,7 @@ fun AppsScreen(nav: NavHostController) {
                         Text(s.app.label, style = MaterialTheme.typography.titleLarge)
                         Text("${s.app.packageName} · v${s.app.versionName}", style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
                         Spacer(Modifier.height(12.dp))
-                        if (exists && folder.secret != null) SheetAction(Icons.Outlined.Work, "Clonar na pasta segura", "Cria uma cópia separada, com dados próprios (começa zerada)") {
+                        if (owned) SheetAction(Icons.Outlined.Work, "Clonar no cofre de apps", "Cópia separada, com dados e contas próprios (começa zerada)") {
                             sheet = null; cloneToFolder(s.app)
                         }
                         SheetAction(Icons.Outlined.ContentCopy, "Guardar APK no cofre", "Cópia criptografada do instalador do app") {
@@ -386,7 +502,7 @@ fun AppsScreen(nav: NavHostController) {
                         Text(s.item.extra["label"] ?: s.item.name, style = MaterialTheme.typography.titleLarge)
                         Text(listOfNotNull(s.item.extra["package"], s.item.extra["version"]?.let { "v$it" }, Fmt.bytes(s.item.size)).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
                         Spacer(Modifier.height(12.dp))
-                        if (exists && folder.secret != null) SheetAction(Icons.Outlined.Work, "Instalar na pasta segura", "O APK sai do cofre direto para a pasta, sem cópia em claro") {
+                        if (owned) SheetAction(Icons.Outlined.Work, "Instalar no cofre de apps", "O APK sai do cofre direto para o ambiente, sem cópia em claro") {
                             sheet = null; installApkToFolder(s.item)
                         }
                         SheetAction(Icons.Outlined.InstallMobile, "Instalar no celular", "Instala normalmente (fica visível como qualquer app)") {
@@ -400,15 +516,12 @@ fun AppsScreen(nav: NavHostController) {
                         Text(s.app.label, style = MaterialTheme.typography.titleLarge)
                         Text(s.app.packageName, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
                         Spacer(Modifier.height(12.dp))
-                        SheetAction(Icons.Outlined.OpenInNew, "Abrir", "Libera e abre o app dentro da pasta") {
-                            sheet = null; send(FolderProtocol.Cmd.LAUNCH, s.app.packageName, label = s.app.label)
+                        envApps.firstOrNull { it.packageName == s.app.packageName }?.let { live ->
+                            SheetAction(Icons.Outlined.OpenInNew, "Abrir", "Dentro do ambiente privado") { sheet = null; launchEnvApp(live) }
                         }
-                        SheetAction(Icons.Outlined.Delete, "Remover da pasta", "Desinstala o clone (os dados dele são apagados)") {
+                        SheetAction(Icons.Outlined.Delete, "Remover do cofre de apps", "Apaga o app do ambiente e os dados dele (o app do celular não é afetado)") {
                             sheet = null
-                            if (send(FolderProtocol.Cmd.UNINSTALL, s.app.packageName, label = s.app.label)) {
-                                removing[s.app.packageName] = SystemClock.elapsedRealtime()
-                                scope.launch { vault.folder.update { d -> d.copy(apps = d.apps.filterNot { it.packageName == s.app.packageName }) } }
-                            }
+                            requireOpen { send(FolderProtocol.Cmd.UNINSTALL, s.app.packageName, label = s.app.label) }
                         }
                     }
                 }
@@ -417,15 +530,21 @@ fun AppsScreen(nav: NavHostController) {
     }
 
     if (explainCreate) ConfirmDialog(
-        "Criar pasta segura?",
-        "O Android vai abrir as telas de \"perfil de trabalho\" (pode levar 1–2 minutos). Os apps clonados ficam numa aba \"Trabalho\" do launcher com uma maleta e têm dados separados. " +
-            "O Book só administra essa pasta: não tem acesso ao resto do celular.",
+        "Criar cofre de apps?",
+        "O Android vai criar um segundo espaço (tecnicamente, um \"perfil de trabalho\" administrado pelo Book) e mostrar as telas dele — pode levar 1–2 minutos. " +
+            "Os apps dele têm dados, contas e arquivos próprios. Trancado, nenhum app aparece fora do Book. O Book só administra esse espaço: não tem acesso ao resto do celular.",
         "Criar", onConfirm = { createFolder() }, onDismiss = { explainCreate = false },
+    )
+    if (explainUsage) ConfirmDialog(
+        "Detectar quando você sai",
+        "Para trancar o ambiente assim que você vai para a tela inicial ou outro app, o Book precisa ver qual app está na frente. " +
+            "Na próxima tela, ache o Book e ative \"Permitir acesso ao uso\". O Book só olha o app da frente enquanto o cofre de apps está aberto e não guarda nada.",
+        "Abrir configuração", onConfirm = { askUsageAccess() }, onDismiss = { explainUsage = false },
     )
     installHint?.let { pending ->
         ConfirmDialog(
-            "Primeira instalação na pasta",
-            "O Android vai pedir para permitir que o Book da pasta instale apps: toque em \"Configurações\" e ative \"Permitir desta fonte\". " +
+            "Primeira instalação no cofre de apps",
+            "O Android vai pedir para permitir que o Book do ambiente instale apps: toque em \"Configurações\" e ative \"Permitir desta fonte\". " +
                 "Ao ativar, o Android fecha o Book (é normal). A instalação continua sozinha; depois é só abrir o Book de novo. Isso só acontece uma vez.",
             "Continuar",
             onConfirm = {
@@ -436,12 +555,34 @@ fun AppsScreen(nav: NavHostController) {
         )
     }
     if (confirmDelete) ConfirmDialog(
-        "Apagar a pasta segura?", "Todos os apps clonados e os dados deles serão apagados. Os APKs guardados no cofre continuam.", "Apagar pasta", danger = true,
+        "Apagar o cofre de apps?", "Todos os apps do ambiente e os dados deles serão apagados. Os APKs guardados no cofre continuam.", "Apagar", danger = true,
         onConfirm = {
-            if (send(FolderProtocol.Cmd.DELETE_FOLDER)) scope.launch { vault.folder.update { FolderData() }; snackbar.showSnackbar("Pasta segura apagada") }
+            if (send(FolderProtocol.Cmd.DELETE_FOLDER)) scope.launch {
+                Environment.lockAll(context, lockBook = false)
+                FolderClient.forgetControl(context)
+                vault.folder.update { FolderData() }
+                snackbar.showSnackbar("Cofre de apps apagado")
+            }
         },
         onDismiss = { confirmDelete = false },
     )
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun LauncherCell(icon: ImageBitmap?, label: String, dim: Boolean, modifier: Modifier, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(BookColors.SurfaceHigh), contentAlignment = Alignment.Center) {
+            if (icon != null) Image(icon, null, Modifier.size(48.dp), alpha = if (dim) 0.35f else 1f)
+            else Icon(Icons.Outlined.Android, null, tint = BookColors.TextMuted)
+            if (dim) Icon(Icons.Outlined.Lock, null, tint = BookColors.Text, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (dim) BookColors.TextMuted else BookColors.Text)
+    }
 }
 
 @Composable

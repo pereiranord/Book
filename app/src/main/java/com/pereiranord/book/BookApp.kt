@@ -25,6 +25,7 @@ import com.pereiranord.book.core.vault.VaultRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 class BookApp : Application(), ImageLoaderFactory {
@@ -80,14 +81,14 @@ class BookApp : Application(), ImageLoaderFactory {
         Session.addLockListener {
             imageLoader.memoryCache?.clear()
             com.pereiranord.book.core.media.ImportManager.dismiss()
-            // Trancou com o app na tela (botão, fim da sessão, autodestruição): congela a pasta segura na hora.
-            // (Ao sair do app, a pasta congela sozinha no fim da sessão.)
-            val reason = Session.lockReason.value
-            if (reason != com.pereiranord.book.core.session.LockReason.BACKGROUND &&
-                com.pereiranord.book.core.folder.FolderClient.exists(this)
-            ) {
-                com.pereiranord.book.core.folder.FolderClient.send(this, com.pereiranord.book.core.folder.FolderProtocol.Cmd.FREEZE, null)
-            }
+            // O Book trancou, por QUALQUER motivo (saiu do app, fim da sessão, botão, autodestruição):
+            // o cofre de apps tranca junto, na hora. Funciona com o Book em segundo plano.
+            com.pereiranord.book.core.folder.Environment.lockAll(this, lockBook = false)
+        }
+        // Processo novo = sessão anterior perdida (app fechado à força, celular sem memória):
+        // garante que o cofre de apps não ficou aberto.
+        if (!com.pereiranord.book.core.folder.FolderAgent.isFolderSide(this)) {
+            appScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.pereiranord.book.core.folder.FolderClient.lockEnvironment(this@BookApp) }
         }
         // Navegador fechado à força da última vez: apaga os dados do WebView que sobraram.
         if (com.pereiranord.book.ui.browser.BrowserCleanup.isDirty(this)) {

@@ -66,6 +66,8 @@ data class SlotPayload(
     companion object {
         const val ROLE_PRIMARY = "primary"
         const val ROLE_RECOVERY = "recovery"
+        /** Cofre falso: abre com outra senha do mesmo tipo e não sabe que o verdadeiro existe. */
+        const val ROLE_DECOY = "decoy"
     }
 }
 
@@ -160,7 +162,7 @@ class CredentialStore(
             } ?: continue
             if (found == null) {
                 found = runCatching { json.decodeFromString<SlotPayload>(String(plain, Charsets.UTF_8)) }.getOrNull()
-                    ?.takeIf { it.role == SlotPayload.ROLE_PRIMARY || it.role == SlotPayload.ROLE_RECOVERY }
+                    ?.takeIf { it.role == SlotPayload.ROLE_PRIMARY || it.role == SlotPayload.ROLE_RECOVERY || it.role == SlotPayload.ROLE_DECOY }
             }
             plain.wipe()
         }
@@ -176,6 +178,34 @@ class CredentialStore(
         slots[slot] = sealPayload(kek, payload.copy(slot = slot))
         kek.wipe()
         write(kf.copy(slots = slots, lockType = newLockType ?: kf.lockType))
+    }
+
+    /**
+     * Cria (ou troca a senha do) cofre falso num dos slots livres. Os slots livres já são
+     * preenchidos com dados aleatórios do mesmo tamanho: olhando o arquivo, não dá para saber
+     * se existe cofre falso. Devolve o slot usado e o acesso ao cofre falso.
+     */
+    fun writeDecoy(primary: Int, recovery: Int, currentDecoy: Int?, existing: SlotPayload?, secret: ByteArray): Pair<Int, SlotPayload> {
+        val kf = read() ?: error("Configuração ausente")
+        val free = (0 until kf.slots.size).filter { it != primary && it != recovery }
+        val slot = currentDecoy?.takeIf { it in free } ?: free.shuffled(java.security.SecureRandom()).first()
+        val payload = existing?.copy(role = SlotPayload.ROLE_DECOY, slot = slot, pad = "")
+            ?: SlotPayload(Rand.hex(16), Rand.bytes(32).b64(), SlotPayload.ROLE_DECOY, slot)
+        val kek = hasher.derive(secret, kf.salt.unb64(), kf.kdf)
+        val slots = kf.slots.toMutableList()
+        slots[slot] = sealPayload(kek, payload)
+        kek.wipe()
+        write(kf.copy(slots = slots))
+        return slot to payload
+    }
+
+    /** Apaga um slot (volta a ser lixo aleatório indistinguível). */
+    fun clearSlot(slot: Int) {
+        val kf = read() ?: return
+        if (slot !in kf.slots.indices) return
+        val slots = kf.slots.toMutableList()
+        slots[slot] = junkSlot()
+        write(kf.copy(slots = slots))
     }
 
     fun setBio(bio: BioSlot?) {

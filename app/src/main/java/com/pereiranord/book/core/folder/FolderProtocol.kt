@@ -23,10 +23,15 @@ object FolderProtocol {
     const val EXTRA_SPLIT = "split"
     const val EXTRA_LABEL = "label"
     const val ADMIN_SECRET = "book.folder.secret"
+    /** Resultado de UNFREEZE: link do canal de controle (com permissão) e estado da pasta. */
+    const val EXTRA_SEPARATE_LOCK = "separateLock"
+    const val EXTRA_MANAGED = "managed"
     const val MAX_SKEW_MS = 5 * 60_000L
 
     enum class Cmd(val needsSignature: Boolean) {
-        CLONE(true), INSTALL(true), LAUNCH(true), UNFREEZE(true), UNINSTALL(true), DELETE_FOLDER(true), FREEZE(false)
+        CLONE(true), INSTALL(true), LAUNCH(true), UNFREEZE(true), UNINSTALL(true), DELETE_FOLDER(true), FREEZE(false),
+        /** Abre a tela do Android para criar a senha própria da pasta (separada da do celular). */
+        SET_LOCK(true),
     }
 
     fun payload(cmd: Cmd, pkg: String?, until: Long, ts: Long, nonce: String, parts: Int): String =

@@ -71,7 +71,13 @@ data class Album(
 )
 
 @Serializable
-data class SlotRefs(val primary: Int, val recovery: Int)
+data class SlotRefs(
+    val primary: Int,
+    val recovery: Int,
+    /** Slot do cofre falso e a pasta dele (só o cofre verdadeiro sabe). */
+    val decoy: Int? = null,
+    val decoyDir: String? = null,
+)
 
 @Serializable
 data class VaultIndex(

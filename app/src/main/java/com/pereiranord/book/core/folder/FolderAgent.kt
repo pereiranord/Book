@@ -126,11 +126,57 @@ object FolderAgent {
     fun setHidden(c: Context, pkg: String, hidden: Boolean): Boolean =
         runCatching { dpm(c).setApplicationHidden(admin(c), pkg, hidden) }.getOrDefault(false)
 
+    /**
+     * Some com todos os apps do ambiente. Todo app com ícone dentro da pasta (inclusive os que o
+     * Android coloca nela) faz parte do ambiente: entra na lista e fica escondido. App escondido
+     * é tratado pelo Android como não instalado: não aparece no launcher nem abre por atalho.
+     */
     fun freezeAll(c: Context) {
         if (!isFolderSide(c)) return
+        val launchable = launchablePackages(c)
+        val current = managed(c)
+        if (!current.containsAll(launchable)) bootPrefs(c).edit().putStringSet("managed", current + launchable).commit()
         managed(c).forEach { setHidden(c, it, true) }
         bootPrefs(c).edit().putLong("until", 0).apply()
     }
+
+    private fun launchablePackages(c: Context): Set<String> = runCatching {
+        val flags = PackageManager.MATCH_DIRECT_BOOT_AWARE or PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+        c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), flags)
+            .map { it.activityInfo.packageName }.filter { it != c.packageName }.toSet()
+    }.getOrDefault(emptySet())
+
+    /**
+     * Tranca o ambiente: esconde todos os apps (o Android encerra os processos deles) e, se a
+     * pasta tem senha própria, tira da memória a chave que descriptografa os dados dela. Depois
+     * disso nada da pasta roda nem abre sem a senha da pasta.
+     */
+    fun lockEnvironment(c: Context) {
+        if (!isFolderSide(c)) return
+        freezeAll(c)
+        if (hasSeparateLock(c)) {
+            // Por último: tirar a chave reinicia a pasta (inclusive este processo).
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ evictKeys(c) }, 400)
+        }
+    }
+
+    /** A pasta tem senha própria (diferente da tela de bloqueio do celular). */
+    fun hasSeparateLock(c: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && runCatching {
+        !dpm(c).isUsingUnifiedPassword(admin(c)) && c.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
+    }.getOrDefault(false)
+
+    private fun evictKeys(c: Context) {
+        runCatching { dpm(c).lockNow(DevicePolicyManager.FLAG_EVICT_CREDENTIAL_ENCRYPTION_KEY) }
+    }
+
+    /** Estado para o Book de fora: apps do ambiente e se há senha própria. */
+    fun state(c: Context): android.os.Bundle = android.os.Bundle().apply {
+        putStringArrayList(FolderProtocol.EXTRA_MANAGED, ArrayList(managed(c)))
+        putBoolean(FolderProtocol.EXTRA_SEPARATE_LOCK, hasSeparateLock(c))
+    }
+
+    /** O ambiente está aberto agora (destravado pelo Book e dentro do prazo da sessão). */
+    fun isOpen(c: Context): Boolean = bootPrefs(c).getLong("until", 0) > System.currentTimeMillis()
 
     /** Libera os apps da pasta até [until] (horário); depois congela sozinho. */
     fun unfreezeAll(c: Context, until: Long) {
@@ -159,7 +205,8 @@ object FolderAgent {
             setHidden(c, pkg, false) // pode ter ficado escondido de uma remoção anterior
             ok = isInstalled(c, pkg)
         }
-        if (ok) { addManaged(c, pkg); setHidden(c, pkg, false) }
+        // Com o ambiente trancado, o app novo já nasce escondido.
+        if (ok) { addManaged(c, pkg); setHidden(c, pkg, !isOpen(c)) }
         return ok
     }
 
@@ -188,7 +235,7 @@ object FolderAgent {
 class FolderFreezeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val until = FolderAgent.bootPrefs(context).getLong("until", 0)
-        if (until <= System.currentTimeMillis() + 5_000) FolderAgent.freezeAll(context)
+        if (until <= System.currentTimeMillis() + 5_000) FolderAgent.lockEnvironment(context)
     }
 }
 
