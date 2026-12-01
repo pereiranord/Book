@@ -69,6 +69,16 @@ class AppSettings(context: Context) {
         get() = prefs.getInt("intruderAfter", 2)
         set(v) { prefs.edit().putInt("intruderAfter", v).apply() }
 
+    /** Fotos de intruso se apagam sozinhas depois de N dias (0 = nunca). */
+    var intruderKeepDays: Int
+        get() = prefs.getInt("intruderKeepDays", 15)
+        set(v) { prefs.edit().putInt("intruderKeepDays", v).apply() }
+
+    /** Última versão cujas novidades foram mostradas (-1 = nunca registrado). */
+    var whatsNewSeen: Int
+        get() = prefs.getInt("whatsNewSeen", -1)
+        set(v) { prefs.edit().putInt("whatsNewSeen", v).apply() }
+
     fun reset() {
         prefs.edit().clear().commit()
         _state.value = read()
@@ -80,6 +90,8 @@ class AppSettings(context: Context) {
         val SELF_DESTRUCT_OPTIONS = listOf(5, 10, 15, 20, 30)
         val TRASH_OPTIONS = listOf(7, 15, 30, 0)
         val INTRUDER_OPTIONS = listOf(1, 2, 3, 5)
+        val INTRUDER_KEEP_OPTIONS = listOf(1, 5, 7, 15, 30, 0)
+        fun keepLabel(d: Int) = if (d == 0) "Nunca apagar sozinhas" else if (d == 1) "1 dia" else "$d dias"
 
         fun autoLockLabel(s: Int) = when (s) {
             0 -> "Imediato"; 30 -> "30 segundos"; 60 -> "1 minuto"; 300 -> "5 minutos"; else -> "$s s"

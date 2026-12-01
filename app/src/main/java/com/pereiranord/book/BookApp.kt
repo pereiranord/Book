@@ -75,6 +75,8 @@ class BookApp : Application(), ImageLoaderFactory {
         auth = Authenticator(store, guard, settings, selfDestruct)
         selfDestruct.resumeIfPending()
         com.pereiranord.book.core.docs.PdfDoc.cleanup(this)
+        // Fotos de intruso vencidas se apagam sozinhas (pela data do arquivo; não precisa do cofre).
+        runCatching { com.pereiranord.book.core.security.Intruders.purge(this, settings.intruderKeepDays) }
 
         imageLoader = BookImageLoader.create(this)
         // Ao trancar: limpa imagens descriptografadas da memória.

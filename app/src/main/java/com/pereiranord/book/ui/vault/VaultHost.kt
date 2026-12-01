@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -122,6 +124,7 @@ fun VaultHost(vault: Vault) {
             VaultNav(nav)
             ImportProgressCard(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
+        StartupNotices(vault, nav)
 
         val index by vault.index.collectAsState()
         pending?.let { p ->
@@ -171,6 +174,46 @@ fun VaultHost(vault: Vault) {
     }
 }
 
+/**
+ * Avisos ao abrir o cofre VERDADEIRO (nunca no cofre falso):
+ * 1. houve tentativa de acesso com foto do intruso ainda não vista;
+ * 2. novidades da versão (uma única vez depois de cada atualização).
+ */
+@Composable
+private fun StartupNotices(vault: Vault, nav: NavHostController) {
+    val app = BookApp.instance
+    val context = LocalContext.current
+    var intruders by remember { mutableStateOf(0) }
+    var whatsNew by remember { mutableStateOf(false) }
+    LaunchedEffect(vault.id) {
+        if (vault.isDecoy) return@LaunchedEffect
+        val seen = vault.security.value.value.intruderSeenAt
+        intruders = withContext(Dispatchers.IO) {
+            runCatching { com.pereiranord.book.core.security.Intruders.purge(context, app.settings.intruderKeepDays) }
+            com.pereiranord.book.core.security.Intruders.newSince(context, seen)
+        }
+        whatsNew = app.settings.whatsNewSeen < com.pereiranord.book.BuildConfig.VERSION_CODE
+    }
+    if (intruders > 0) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { intruders = 0 },
+            containerColor = com.pereiranord.book.ui.theme.BookColors.SurfaceHigh,
+            icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.PhotoCamera, null, tint = com.pereiranord.book.ui.theme.BookColors.Danger) },
+            title = { androidx.compose.material3.Text("Houve tentativa de acesso") },
+            text = {
+                androidx.compose.material3.Text(
+                    if (intruders == 1) "Alguém errou a senha do Book e tiramos foto." else "Alguém errou a senha do Book $intruders vezes e tiramos foto.",
+                )
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { intruders = 0; nav.navigate(Routes.INTRUDERS) }) { androidx.compose.material3.Text("Ver fotos") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { intruders = 0 }) { androidx.compose.material3.Text("Depois") } },
+        )
+    } else if (whatsNew) {
+        fun seen() { whatsNew = false; app.settings.whatsNewSeen = com.pereiranord.book.BuildConfig.VERSION_CODE }
+        com.pereiranord.book.ui.settings.WhatsNewDialog(onDismiss = { seen() }, onHistory = { seen(); nav.navigate(Routes.RELEASES) })
+    }
+}
+
 @Composable
 private fun VaultNav(nav: NavHostController) {
     NavHost(navController = nav, startDestination = Routes.HOME) {
@@ -203,6 +246,7 @@ private fun VaultNav(nav: NavHostController) {
         composable(Routes.INTRUDERS) { com.pereiranord.book.ui.settings.IntrudersScreen(nav) }
         composable(Routes.DISGUISE) { com.pereiranord.book.ui.settings.DisguiseScreen(nav) }
         composable(Routes.BACKUP) { com.pereiranord.book.ui.settings.BackupScreen(nav) }
+        composable(Routes.RELEASES) { com.pereiranord.book.ui.settings.ReleasesScreen(nav) }
         composable(Routes.FILES) { com.pereiranord.book.ui.files.VaultFilesScreen(nav) }
         composable(Routes.FILES_PHONE) { com.pereiranord.book.ui.files.PhoneFilesScreen(nav) }
         composable(Routes.PASSWORD_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> PasswordEditScreen(nav, e.arguments?.getString("id") ?: "new") }

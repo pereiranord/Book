@@ -101,6 +101,19 @@ object Intruders {
         }.sortedByDescending { it.meta.at }
     }
 
+    /**
+     * Apaga registros mais antigos que [days] dias (0 = nunca). Usa a data do arquivo, então
+     * funciona mesmo com o cofre trancado (não precisa abrir nada).
+     */
+    fun purge(c: Context, days: Int) {
+        if (days <= 0) return
+        val limit = System.currentTimeMillis() - days * 24L * 60 * 60 * 1000
+        dir(c).listFiles { f -> f.name.startsWith("e_") && f.lastModified() < limit }?.forEach { it.delete() }
+    }
+
+    /** Quantos registros novos (gravados depois de [since]). */
+    fun newSince(c: Context, since: Long): Int = dir(c).listFiles { f -> f.name.startsWith("e_") && f.lastModified() > since }?.size ?: 0
+
     fun count(c: Context): Int = dir(c).listFiles { f -> f.name.startsWith("e_") }?.size ?: 0
 
     fun delete(c: Context, id: String) { File(dir(c), "e_$id.bin").delete() }

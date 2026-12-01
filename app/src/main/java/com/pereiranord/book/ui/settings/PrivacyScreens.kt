@@ -176,7 +176,16 @@ fun IntrudersScreen(nav: NavHostController) {
     var confirmClear by remember { mutableStateOf(false) }
     var camMsg by remember { mutableStateOf<String?>(null) }
     var events by remember { mutableStateOf(emptyList<Intruders.Event>()) }
-    LaunchedEffect(refresh) { events = withContext(Dispatchers.IO) { Intruders.list(context, vault) } }
+    var keepDays by remember { mutableIntStateOf(app.settings.intruderKeepDays) }
+    var keepDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh) {
+        events = withContext(Dispatchers.IO) {
+            runCatching { Intruders.purge(context, app.settings.intruderKeepDays) }
+            Intruders.list(context, vault)
+        }
+    }
+    // Abriu esta tela: os registros contam como vistos (o aviso ao abrir o cofre some).
+    LaunchedEffect(Unit) { if (!vault.isDecoy) runCatching { vault.security.update { it.copy(intruderSeenAt = System.currentTimeMillis()) } } }
 
     fun hasCam() = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -198,6 +207,7 @@ fun IntrudersScreen(nav: NavHostController) {
                 onClick = { toggle(!armed) },
                 trailing = { Switch(checked = armed, onCheckedChange = { toggle(it) }) })
             SettingRow(Icons.Outlined.Numbers, "Depois de", "$after tentativa(s) errada(s) seguida(s)", onClick = { dialog = true })
+            SettingRow(Icons.Outlined.Delete, "Apagar fotos sozinho", AppSettings.keepLabel(keepDays), onClick = { keepDialog = true })
         }
         camMsg?.let { Spacer(Modifier.height(8.dp)); InfoBanner(it, warning = true) }
         Spacer(Modifier.height(8.dp))
@@ -227,6 +237,9 @@ fun IntrudersScreen(nav: NavHostController) {
         }
     }
 
+    if (keepDialog) ChoiceDialog("Apagar as fotos de intruso depois de", AppSettings.INTRUDER_KEEP_OPTIONS, keepDays, AppSettings::keepLabel,
+        onPick = { keepDays = it; app.settings.intruderKeepDays = it; refresh++ }, onDismiss = { keepDialog = false },
+        note = "Os registros mais antigos que isso são apagados automaticamente do aparelho.")
     if (dialog) ChoiceDialog("Fotografar depois de", AppSettings.INTRUDER_OPTIONS, after, { "$it tentativa(s) errada(s)" },
         onPick = { after = it; app.settings.intruderAfter = it }, onDismiss = { dialog = false })
     if (confirmClear) ConfirmDialog("Apagar todos os registros?", "As fotos e datas das tentativas serão apagadas.", "Apagar", danger = true,

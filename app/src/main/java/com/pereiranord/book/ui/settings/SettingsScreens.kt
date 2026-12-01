@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Masks
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -211,6 +212,7 @@ fun SettingsScreen(nav: NavHostController) {
         }
         Section("Sobre") {
             SettingRow(Icons.Outlined.Security, "Como o Book protege seus dados", "Criptografia usada e limitações", onClick = { nav.navigate(Routes.SECURITY_INFO) })
+            if (!vault.isDecoy) SettingRow(Icons.Outlined.NewReleases, "Novidades e versões", "Histórico de tudo o que mudou em cada versão", onClick = { nav.navigate(Routes.RELEASES) })
             SettingRow(Icons.Outlined.Info, "Book ${BuildConfig.VERSION_NAME}", "100% offline · nenhum dado sai do aparelho")
         }
     }

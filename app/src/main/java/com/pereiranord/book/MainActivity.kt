@@ -59,7 +59,11 @@ fun BookRoot() {
     Surface(color = BookColors.Background, modifier = Modifier.fillMaxSize()) {
         val s = session
         when {
-            !setUp -> OnboardingFlow(onFinished = { setUp = app.auth.isSetUp() })
+            !setUp -> OnboardingFlow(onFinished = {
+                setUp = app.auth.isSetUp()
+                // Instalação nova: não mostra "novidades" de uma versão que a pessoa já está vendo.
+                app.settings.whatsNewSeen = BuildConfig.VERSION_CODE
+            })
             s is Session.State.Unlocked -> key(s.token) { VaultHost(s.vault) }
             else -> LockGate(onWiped = { setUp = false })
         }

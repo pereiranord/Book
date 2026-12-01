@@ -74,4 +74,6 @@ data class FolderData(
 data class SecurityData(
     /** Chave privada que abre as fotos de intruso (a pública fica fora do cofre, só tranca). */
     val intruderKey: String? = null,
+    /** Até quando os registros de intruso já foram vistos (para o aviso ao abrir o cofre). */
+    val intruderSeenAt: Long = 0,
 )

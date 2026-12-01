@@ -58,6 +58,7 @@ object Routes {
     const val BACKUP = "backup"
     const val FILES = "files"
     const val FILES_PHONE = "files-phone"
+    const val RELEASES = "releases"
 
     fun note(id: String) = "note/$id"
     fun passwordEdit(id: String) = "password/$id"
