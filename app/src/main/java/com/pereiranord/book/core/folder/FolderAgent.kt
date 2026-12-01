@@ -141,8 +141,12 @@ object FolderAgent {
         val launchable = launchablePackages(c)
         val current = managed(c)
         if (!current.containsAll(launchable)) bootPrefs(c).edit().putStringSet("managed", current + launchable).commit()
-        managed(c).forEach { setHidden(c, it, true) }
-        bootPrefs(c).edit().putLong("until", 0).apply()
+        // Só mexe em quem ainda está visível: esconder um app é uma operação pesada do Android.
+        managed(c).forEach { pkg ->
+            val hidden = runCatching { dpm(c).isApplicationHidden(admin(c), pkg) }.getOrDefault(false)
+            if (!hidden) setHidden(c, pkg, true)
+        }
+        if (bootPrefs(c).getLong("until", 0) != 0L) bootPrefs(c).edit().putLong("until", 0).apply()
     }
 
     private fun launchablePackages(c: Context): Set<String> = runCatching {
@@ -160,9 +164,32 @@ object FolderAgent {
         if (!isFolderSide(c)) return
         freezeAll(c)
         if (hasSeparateLock(c)) {
-            // Por último: tirar a chave reinicia a pasta (inclusive este processo).
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ evictKeys(c) }, 400)
+            // Tranca a pasta na hora (leve): para abrir de novo, o Android pede a senha dela.
+            runCatching { dpm(c).lockNow(0) }
+            // Tirar a chave da memória reinicia a pasta, o que deixa o celular lento por alguns
+            // segundos. Por isso é feito com a tela apagada (ou em no máximo 10 minutos).
+            scheduleEvict(c, firstAt = System.currentTimeMillis())
         }
+    }
+
+    /** Agenda (ou reagenda) a retirada da chave da pasta da memória. */
+    fun scheduleEvict(c: Context, firstAt: Long) {
+        bootPrefs(c).edit().putLong("evictFirstAt", firstAt).apply()
+        val am = c.getSystemService(AlarmManager::class.java)
+        val pi = PendingIntent.getBroadcast(c, 8, Intent(c, FolderEvictReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 45_000L, pi) }
+    }
+
+    /** Chamado pelo alarme: tira a chave se o ambiente continua trancado e a tela está apagada (ou já passou o prazo). */
+    fun evictIfIdle(c: Context) {
+        if (!isFolderSide(c) || isOpen(c) || !hasSeparateLock(c)) return
+        val firstAt = bootPrefs(c).getLong("evictFirstAt", 0)
+        val interactive = c.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: false
+        if (interactive && System.currentTimeMillis() - firstAt < 10 * 60_000L) {
+            scheduleEvict(c, firstAt)
+            return
+        }
+        evictKeys(c)
     }
 
     /** A pasta tem senha própria (diferente da tela de bloqueio do celular). */
@@ -234,6 +261,13 @@ object FolderAgent {
 
     fun removeFolder(c: Context) {
         runCatching { dpm(c).wipeData(0) }
+    }
+}
+
+/** Tira a chave da pasta da memória quando o celular não está em uso (ver [FolderAgent.evictIfIdle]). */
+class FolderEvictReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        FolderAgent.evictIfIdle(context)
     }
 }
 

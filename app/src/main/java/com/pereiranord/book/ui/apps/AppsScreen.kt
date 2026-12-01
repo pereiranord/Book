@@ -284,7 +284,7 @@ fun AppsScreen(nav: NavHostController) {
         val intent = FolderClient.commandIntent(context, FolderProtocol.Cmd.UNFREEZE, folder.secret, until = sessionUntil())
         if (intent == null) { scope.launch { snackbar.showSnackbar("Este cofre não tem a chave da pasta.") }; return }
         busy = "unlock"
-        Environment.unlockRequested()
+        Environment.unlockRequested(context)
         // A tela de senha da pasta é do Android: o Book não tranca enquanto ela está aberta (até 3 min).
         Session.beginExternal(3 * 60_000L)
         runCatching { unlockLauncher.launch(intent) }

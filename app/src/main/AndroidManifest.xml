@@ -273,6 +273,10 @@
         </service>
 
         <receiver
+            android:name=".core.folder.FolderEvictReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".core.folder.FolderInstallReceiver"
             android:exported="false" />
 

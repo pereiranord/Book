@@ -261,8 +261,8 @@ fun LockGate(onWiped: () -> Unit) {
                         VaultRegistry.release(s.vault)
                         return@launch
                     }
-                    val code = app.auth.regenerateRecovery(s.vault)
-                    stage = LockStage.ShowCode(s.vault, code)
+                    // Código novo aparece primeiro; só passa a valer depois de confirmado.
+                    stage = LockStage.ShowCode(s.vault, com.pereiranord.book.core.vault.RecoveryCode.generate())
                 }
             },
             onCancel = { VaultRegistry.release(s.vault); stage = LockStage.Lock },
@@ -271,8 +271,11 @@ fun LockGate(onWiped: () -> Unit) {
             code = s.code,
             title = "Novo código de recuperação",
             onConfirmed = {
-                app.settings.recoveryConfirmed = true
-                Session.open(s.vault, viaPassword = true)
+                scope.launch {
+                    runCatching { app.auth.commitRecovery(s.vault, s.code) }
+                    app.settings.recoveryConfirmed = true
+                    Session.open(s.vault, viaPassword = true)
+                }
             },
         )
     }

@@ -55,7 +55,10 @@ object Environment {
     /** Quando o Book pediu para abrir o ambiente (para saber, ao voltar, se foi ele que pediu). */
     @Volatile private var unlockRequestedAt = 0L
 
-    fun unlockRequested() { unlockRequestedAt = android.os.SystemClock.elapsedRealtime() }
+    fun unlockRequested(c: Context) {
+        unlockRequestedAt = android.os.SystemClock.elapsedRealtime()
+        FolderClient.setMaybeOpen(c, true)
+    }
     fun unlockReturned() { /* o Book volta para a frente; a tela confere o estado real */ }
 
     /**
@@ -67,12 +70,13 @@ object Environment {
         if (_open.value || !folderOpen) return
         val recent = android.os.SystemClock.elapsedRealtime() - unlockRequestedAt < 5 * 60_000L
         if (recent && Session.state.value is Session.State.Unlocked) { unlockRequestedAt = 0; opened(c) }
-        else FolderClient.lockEnvironment(c)
+        else FolderClient.lockEnvironment(c, force = true)
     }
 
     /** O cofre de apps foi destravado: começa a vigiar. Chamar com o Book na frente. */
     fun opened(c: Context) {
         _open.value = true
+        FolderClient.setMaybeOpen(c, true)
         val remaining = Session.remainingMs()
         if (remaining > 0) FolderClient.confirmOpen(c, System.currentTimeMillis() + remaining)
         runCatching { ContextCompat.startForegroundService(c, Intent(c, EnvironmentGuard::class.java)) }
@@ -95,7 +99,7 @@ object Environment {
         val app = c.applicationContext
         _open.value = false
         app.stopService(Intent(app, EnvironmentGuard::class.java))
-        FolderClient.lockEnvironment(app, onDone)
+        FolderClient.lockEnvironment(app, onDone, force = lockBook || onDone != null)
         if (lockBook) Handler(Looper.getMainLooper()).post { Session.lock(LockReason.BACKGROUND) }
     }
 }

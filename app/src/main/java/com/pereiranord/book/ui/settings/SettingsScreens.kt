@@ -326,26 +326,46 @@ fun NewRecoveryCodeScreen(nav: NavHostController) {
     val app = BookApp.instance
     val vault = LocalVault.current
     var code by remember { mutableStateOf<String?>(null) }
-    var confirm by remember { mutableStateOf(true) }
     var verified by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
     if (!verified) {
         ConfirmIdentity("Confirme que é você") { verified = true }
         return
     }
     val c = code
     if (c != null) {
-        RecoveryCodeDisplay(c, title = "Novo código de recuperação", onConfirmed = { app.settings.recoveryConfirmed = true; nav.popBackStack() })
+        // O código novo aparece ANTES de valer. Só depois de você confirmar que anotou ele
+        // substitui o antigo; se sair antes, o código antigo continua funcionando.
+        Box(Modifier.fillMaxSize()) {
+            RecoveryCodeDisplay(c, title = "Novo código de recuperação", onConfirmed = {
+                if (saving) return@RecoveryCodeDisplay
+                saving = true
+                app.appScope.launch {
+                    val r = runCatching { app.auth.commitRecovery(vault, c) }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        saving = false
+                        if (r.isSuccess) { app.settings.recoveryConfirmed = true; nav.popBackStack() }
+                        else problem = "Não foi possível salvar o código novo. O código antigo continua valendo."
+                    }
+                }
+            })
+            if (saving) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        }
+        problem?.let { msg ->
+            AlertDialog(onDismissRequest = { problem = null }, containerColor = BookColors.SurfaceHigh, text = { Text(msg) },
+                confirmButton = { TextButton(onClick = { problem = null }) { Text("OK") } })
+        }
         return
     }
-    if (confirm) {
-        ConfirmDialog(
-            "Gerar novo código?", "O código antigo deixará de funcionar imediatamente.", "Gerar",
-            onConfirm = { scope.launch { code = app.auth.regenerateRecovery(vault) } },
-            onDismiss = { confirm = false; if (code == null) nav.popBackStack() },
-        )
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (!confirm) CircularProgressIndicator() }
+    AlertDialog(
+        onDismissRequest = { nav.popBackStack() },
+        containerColor = BookColors.SurfaceHigh,
+        title = { Text("Gerar novo código?") },
+        text = { Text("Vamos mostrar um código novo. Ele só passa a valer (e o antigo deixa de funcionar) depois que você confirmar que anotou.") },
+        confirmButton = { TextButton(onClick = { code = com.pereiranord.book.core.vault.RecoveryCode.generate() }) { Text("Gerar") } },
+        dismissButton = { TextButton(onClick = { nav.popBackStack() }) { Text("Cancelar") } },
+    )
 }
 
 @Composable

@@ -167,18 +167,38 @@ object FolderClient {
      * Roda numa thread própria. Se o canal ainda não existe (pasta criada em versão antiga) e o
      * Book está na frente, cai no comando antigo.
      */
-    fun lockEnvironment(c: Context, onDone: ((Boolean) -> Unit)? = null) {
+    fun lockEnvironment(c: Context, onDone: ((Boolean) -> Unit)? = null, force: Boolean = onDone != null) {
         if (!exists(c)) { onDone?.invoke(true); return }
+        // Só fala com a pasta se ela pode estar aberta: trancar à toa a cada "Início"
+        // acordava a pasta e deixava o celular lento.
+        if (!force && !maybeOpen(c)) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastLock < 1_500 && onDone == null) return
         lastLock = now
         val app = c.applicationContext
         thread(name = "book-env-lock") {
             var ok = callControl(app, FolderControlProvider.METHOD_LOCK) != null
-            if (!ok && controlUri(app) == null) ok = send(app, FolderProtocol.Cmd.FREEZE, null)
+            // Pasta criada numa versão antiga (ainda sem canal): só com o Book na frente e pedido manual.
+            if (!ok && force && controlUri(app) == null) ok = send(app, FolderProtocol.Cmd.FREEZE, null)
+            // Pasta com a chave fora da memória = trancada (os apps são escondidos antes disso).
+            if (!ok && profileLocked(app)) ok = true
+            if (ok) setMaybeOpen(app, false)
             onDone?.invoke(ok)
         }
     }
+
+    /**
+     * Pode haver apps do ambiente visíveis? Sim desde que o Book pediu para abrir até a pasta
+     * confirmar que trancou. Sem registro (versões antigas), considera que sim uma vez.
+     */
+    /** A pasta está com os dados trancados (chave fora da memória)? */
+    fun profileLocked(c: Context): Boolean {
+        val user = profile(c) ?: return false
+        return runCatching { !c.getSystemService(UserManager::class.java).isUserUnlocked(user) }.getOrDefault(false)
+    }
+
+    fun maybeOpen(c: Context): Boolean = prefs(c).getBoolean("maybeOpen", true)
+    fun setMaybeOpen(c: Context, v: Boolean) { prefs(c).edit().putBoolean("maybeOpen", v).apply() }
 
     /** Abre um app do ambiente pelo Book (o único caminho: fora dele os apps estão escondidos). */
     fun launch(c: Context, component: android.content.ComponentName): Boolean {

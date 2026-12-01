@@ -136,9 +136,14 @@ class Authenticator(
     }
 
     /** Gera um novo código de recuperação (o antigo deixa de funcionar). */
-    suspend fun regenerateRecovery(vault: Vault): String = withContext(Dispatchers.Default) {
+    suspend fun regenerateRecovery(vault: Vault): String = commitRecovery(vault, RecoveryCode.generate())
+
+    /**
+     * Passa a valer o código [code] (o antigo deixa de funcionar). Chame só DEPOIS que a pessoa
+     * confirmou que anotou o código novo — assim ela nunca fica sem nenhum código válido.
+     */
+    suspend fun commitRecovery(vault: Vault, code: String): String = withContext(Dispatchers.Default) {
         val refs = vault.index.value.slots ?: error("Cofre sem referência de slots")
-        val code = RecoveryCode.generate()
         val mk = vault.masterKeyCopy()
         val sec = Secrets.recovery(code)
         try {
