@@ -46,8 +46,18 @@
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
+    <!-- Cofre de apps: para o vigia de saída enxergar QUALQUER app que venha para a frente
+         (inclusive a tela inicial). Desde o Android 11, sem isso o sistema esconde esses eventos. -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
     <!-- Para listar os apps instalados que podem ser copiados/clonados (só apps com ícone). -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
