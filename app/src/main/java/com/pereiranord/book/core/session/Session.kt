@@ -48,7 +48,7 @@ object Session {
     /** Saiu do app com uma tela do sistema aberta: prazo máximo dessa saída. */
     private var externalBackgroundUntil = 0L
     private var tokenCounter = 0L
-    private val lockListeners = mutableListOf<() -> Unit>()
+    private val lockListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     private val prefs by lazy { appContext.getSharedPreferences("session", Context.MODE_PRIVATE) }
 
@@ -59,6 +59,10 @@ object Session {
 
     fun addLockListener(l: () -> Unit) {
         lockListeners += l
+    }
+
+    fun removeLockListener(l: () -> Unit) {
+        lockListeners -= l
     }
 
     private fun windowMs() = settings.value.sessionMinutes * 60_000L

@@ -40,6 +40,7 @@ class BookApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.pereiranord.book.core.security.A11yGuard.install()
         // Logo após ligar o celular (antes do 1º desbloqueio) o Android pode abrir o processo só
         // para congelar a pasta segura. Nessa hora o armazenamento normal ainda está trancado:
         // o resto do app só inicia depois do desbloqueio.

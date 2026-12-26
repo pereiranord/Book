@@ -1,5 +1,6 @@
 package com.pereiranord.book.ui.vault
 
+import com.pereiranord.book.ui.components.hiddenFromA11y
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -44,6 +45,8 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Deselect
+import com.pereiranord.book.core.vault.DeletePlan
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -74,6 +77,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -121,10 +126,19 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
     var infoItem by remember { mutableStateOf<VaultItem?>(null) }
     var facade by remember { mutableStateOf<VaultItem?>(null) }
     var audioMenu by remember { mutableStateOf(false) }
+    var trashAsk by remember { mutableStateOf<List<VaultItem>?>(null) }
 
     BackHandler(enabled = validSelected.isNotEmpty()) { selected = emptySet() }
 
     fun selectedItems() = items.filter { it.id in validSelected }
+
+    fun moveToTrash(ids: Set<String>, keptFavorites: Int) {
+        scope.launch {
+            VaultOps.trash(vault, ids); selected = emptySet()
+            val r = snackbar.showSnackbar(deletedMessage(ids.size, keptFavorites, "movido(s) para a lixeira"), actionLabel = "Desfazer")
+            if (r == SnackbarResult.ActionPerformed) VaultOps.restore(vault, ids)
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -132,11 +146,21 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
         topBar = {
             if (validSelected.isNotEmpty()) {
                 TopAppBar(
-                    title = { Text("${validSelected.size} selecionado(s)") },
+                    title = {
+                        // Só o número e o tamanho: com 5 botões no topo, "16 selecionados" quebrava em 3 linhas.
+                        val label = if (validSelected.size == 1) "1 selecionado" else "${validSelected.size} selecionados"
+                        Column(Modifier.semantics(mergeDescendants = true) { contentDescription = label }) {
+                            Text("${validSelected.size}", maxLines = 1, style = MaterialTheme.typography.titleLarge)
+                            Text(Fmt.bytes(selectedItems().sumOf { it.size }), maxLines = 1, style = MaterialTheme.typography.bodySmall, color = BookColors.TextMuted)
+                        }
+                    },
                     navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "Limpar seleção") } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = BookColors.SurfaceHigh),
                     actions = {
-                        IconButton(onClick = { selected = items.map { it.id }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Selecionar tudo") }
+                        val all = validSelected.size == items.size
+                        IconButton(onClick = { selected = if (all) emptySet() else items.map { it.id }.toSet() }) {
+                            Icon(if (all) Icons.Outlined.Deselect else Icons.Outlined.SelectAll, if (all) "Desmarcar tudo" else "Selecionar tudo")
+                        }
                         if (isTrash) {
                             IconButton(onClick = {
                                 val ids = validSelected
@@ -151,12 +175,9 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
                             IconButton(onClick = { moveDialog = true }) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "Mover para álbum") }
                             IconButton(onClick = { exportDialog = selectedItems() }) { Icon(Icons.Outlined.SaveAlt, "Exportar") }
                             IconButton(onClick = {
-                                val ids = validSelected
-                                scope.launch {
-                                    VaultOps.trash(vault, ids); selected = emptySet()
-                                    val r = snackbar.showSnackbar("${ids.size} movido(s) para a lixeira", actionLabel = "Desfazer")
-                                    if (r == SnackbarResult.ActionPerformed) VaultOps.restore(vault, ids)
-                                }
+                                // Com favoritos na seleção, pergunta antes (caixinha "excluir também os favoritos").
+                                val sel = selectedItems()
+                                if (DeletePlan.favorites(sel) > 0) trashAsk = sel else moveToTrash(sel.map { it.id }.toSet(), 0)
                             }) { Icon(Icons.Outlined.Delete, "Lixeira") }
                         }
                     },
@@ -251,6 +272,7 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
                         },
                         groupByDate = settings.sort == SortOrder.DATE_DESC || settings.sort == SortOrder.DATE_ASC,
                         listView = settings.listView,
+                        resumeKey = Routes.items(filter),
                         cell = { item, sel, mode -> GridCell(vault, item, sel, mode, isTrash, settings.trashDays) },
                         row = { item, sel, mode -> ListRow(vault, item, sel, mode) },
                     )
@@ -275,18 +297,41 @@ fun ItemsScreen(nav: NavHostController, filter: String) {
             scope.launch { snackbar.showSnackbar(msg) }
         }
     }
+    trashAsk?.let { list ->
+        DeleteItemsDialog(
+            items = list,
+            title = { "Mover $it para a lixeira?" },
+            explain = "Na lixeira dá para restaurar depois.",
+            choices = listOf(DeleteChoice({ if (it == 1) "Mover 1 para a lixeira" else "Mover $it para a lixeira" }, danger = false) { ids, kept -> moveToTrash(ids, kept) }),
+            onDismiss = { trashAsk = null },
+        )
+    }
     if (confirmForever) {
-        ConfirmDialog(
-            "Apagar para sempre?", "${validSelected.size} item(ns) serão destruídos. Isso não pode ser desfeito.", "Apagar",
-            danger = true,
-            onConfirm = { val ids = validSelected; scope.launch { VaultOps.deleteForever(vault, ids); selected = emptySet() } },
+        DeleteItemsDialog(
+            items = selectedItems(),
+            title = { "Apagar $it para sempre?" },
+            explain = "Os arquivos são destruídos. Isso não pode ser desfeito.",
+            choices = listOf(DeleteChoice({ "Apagar $it para sempre" }, danger = true) { ids, kept ->
+                scope.launch {
+                    VaultOps.deleteForever(vault, ids); selected = emptySet()
+                    snackbar.showSnackbar(deletedMessage(ids.size, kept, "apagado(s) para sempre"))
+                }
+            }),
             onDismiss = { confirmForever = false },
         )
     }
     if (confirmEmpty) {
-        ConfirmDialog(
-            "Esvaziar lixeira?", "Todos os ${index.trash.size} itens da lixeira serão destruídos.", "Esvaziar", danger = true,
-            onConfirm = { scope.launch { VaultOps.emptyTrash(vault) } }, onDismiss = { confirmEmpty = false },
+        DeleteItemsDialog(
+            items = index.trash,
+            title = { "Esvaziar a lixeira?" },
+            explain = "Os itens da lixeira são destruídos. Isso não pode ser desfeito.",
+            choices = listOf(DeleteChoice({ "Apagar $it para sempre" }, danger = true) { ids, kept ->
+                scope.launch {
+                    VaultOps.deleteForever(vault, ids)
+                    snackbar.showSnackbar(deletedMessage(ids.size, kept, "apagado(s) para sempre"))
+                }
+            }),
+            onDismiss = { confirmEmpty = false },
         )
     }
     if (renameAlbum && albumId != null) {
@@ -319,7 +364,7 @@ fun EmptyState(title: String, subtitle: String) {
 
 @Composable
 private fun GridCell(vault: Vault, item: VaultItem, selected: Boolean, selectionMode: Boolean, isTrash: Boolean, trashDays: Int) {
-    Box(Modifier.fillMaxSize().selectedFrame(selected)) {
+    SelectableCell(selected, selectionMode) {
         ItemThumb(vault.id, item, Modifier.fillMaxSize())
         FavoriteDecor(item.favorite, badgeAt = if (isTrash) Alignment.BottomStart else Alignment.TopStart)
         if (item.kind != ItemKind.PHOTO && item.kind != ItemKind.VIDEO && !item.hasThumb) {
@@ -347,7 +392,6 @@ private fun GridCell(vault: Vault, item: VaultItem, selected: Boolean, selection
             Text("$left d", style = MaterialTheme.typography.labelSmall, color = Color.White,
                 modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp))
         }
-        SelectionBadge(selected, selectionMode, Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -489,8 +533,17 @@ fun FileInfoSheet(vault: Vault, item: VaultItem, isTrash: Boolean, onDismiss: ()
     val scope = rememberCoroutineScope()
     val actions = LocalVaultActions.current
     var rename by remember { mutableStateOf(false) }
+    var askFavorite by remember { mutableStateOf(false) }
+    fun trashIt() {
+        scope.launch {
+            VaultOps.trash(vault, setOf(item.id))
+            val r = snackbar.showSnackbar("Movido para a lixeira", actionLabel = "Desfazer")
+            if (r == SnackbarResult.ActionPerformed) VaultOps.restore(vault, setOf(item.id))
+        }
+        onDismiss()
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BookColors.SurfaceHigh) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).hiddenFromA11y(com.pereiranord.book.ui.components.a11ySpiesPresent())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ItemThumb(vault.id, item, Modifier.size(64.dp).background(BookColors.Surface, RoundedCornerShape(12.dp)))
                 Spacer(Modifier.width(14.dp))
@@ -523,16 +576,16 @@ fun FileInfoSheet(vault: Vault, item: VaultItem, isTrash: Boolean, onDismiss: ()
                 }
                 SheetAction(Icons.Outlined.DriveFileRenameOutline, "Renomear") { rename = true }
                 SheetAction(Icons.Outlined.SaveAlt, "Exportar") { onExport() }
-                SheetAction(Icons.Outlined.Delete, "Mover para a lixeira") {
-                    scope.launch {
-                        VaultOps.trash(vault, setOf(item.id))
-                        val r = snackbar.showSnackbar("Movido para a lixeira", actionLabel = "Desfazer")
-                        if (r == SnackbarResult.ActionPerformed) VaultOps.restore(vault, setOf(item.id))
-                    }
-                    onDismiss()
-                }
+                SheetAction(Icons.Outlined.Delete, "Mover para a lixeira") { if (item.favorite) askFavorite = true else trashIt() }
             }
         }
+    }
+    if (askFavorite) {
+        DeleteItemsDialog(
+            items = listOf(item), title = { "Mover para a lixeira?" }, explain = "Na lixeira dá para restaurar depois.",
+            choices = listOf(DeleteChoice({ "Mover para a lixeira" }, danger = false) { _, _ -> trashIt() }),
+            onDismiss = { askFavorite = false },
+        )
     }
     if (rename) {
         TextInputDialog("Renomear", item.name, onDismiss = { rename = false }) { n ->

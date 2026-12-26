@@ -1,5 +1,6 @@
 package com.pereiranord.book.ui.passwords
 
+import com.pereiranord.book.ui.components.hiddenFromA11y
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -193,7 +194,7 @@ private fun PasswordDetailSheet(
     var confirmDelete by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BookColors.SurfaceHigh) {
         DisableSelection {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).hiddenFromA11y(com.pereiranord.book.ui.components.a11ySpiesPresent())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(e.title); Spacer(Modifier.width(12.dp))
                     Text(e.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))

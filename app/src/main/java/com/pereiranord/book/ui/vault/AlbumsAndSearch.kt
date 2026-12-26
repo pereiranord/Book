@@ -176,7 +176,7 @@ fun SearchScreen(nav: NavHostController) {
                 SelectableGrid(
                     items = results, key = { it.id }, date = { it.sortDate },
                     columns = settings.gridColumns, onColumnsChange = { c -> app.settings.update { it.copy(gridColumns = c) } },
-                    selected = emptySet(), onSelectedChange = {},
+                    selected = emptySet(), onSelectedChange = {}, selectable = false,
                     onOpen = { item ->
                         if (isViewable(item)) nav.navigate(Routes.viewer(if (query.isBlank() && kind != null) Filters.kind(kind!!) else filter, item.id))
                         else nav.navigate(Routes.items(Filters.kind(item.kind)))

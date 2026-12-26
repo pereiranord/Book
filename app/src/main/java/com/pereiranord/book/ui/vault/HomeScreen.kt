@@ -97,6 +97,7 @@ fun HomeScreen(nav: NavHostController) {
     var stats by remember { mutableStateOf<StorageStats?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     val rooted = remember { RootDetector.isProbablyRooted(context) }
+    val a11yRisk = com.pereiranord.book.ui.components.a11ySpiesPresent()
     val recState by AudioRecorderEngine.state.collectAsState()
 
     LaunchedEffect(index) { stats = withContext(Dispatchers.IO) { runCatching { vault.stats() }.getOrNull() } }
@@ -134,6 +135,7 @@ fun HomeScreen(nav: NavHostController) {
             if (rooted) item {
                 InfoBanner("Este aparelho parece ter ROOT. Apps com root podem capturar a tela ou a senha. Use o Book com cuidado.", warning = true)
             }
+            if (a11yRisk) item { com.pereiranord.book.ui.components.A11yWarning() }
             if (recState.status != RecStatus.IDLE) item {
                 InfoBanner(
                     when (recState.status) {

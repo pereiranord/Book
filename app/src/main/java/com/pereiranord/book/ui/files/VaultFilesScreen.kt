@@ -301,34 +301,31 @@ fun VaultFilesScreen(nav: NavHostController) {
         // A cópia principal de um grupo nunca é apagada.
         val principals = allGroups.mapNotNull { keep[it.hash] }.toSet()
         val safe = selected.values.filter { it.id !in principals }
-        val ids = safe.map { it.id }.toSet()
-        fun finish(msg: String) {
+        fun finish(ids: Set<String>, msg: String) {
             ids.forEach { selected.remove(it) }
             VaultScanner.removed(ids)
             scope.launch { snackbar.showSnackbar(msg) }
         }
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false }, containerColor = BookColors.SurfaceHigh,
-            title = { Text("Excluir ${safe.size} arquivo(s) do cofre?", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
-            text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Na lixeira dá para recuperar depois (o espaço é liberado quando ela esvaziar). Apagar de vez libera ${Fmt.bytes(safe.sumOf { it.size })} agora e não pode ser desfeito.",
-                        textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Button(onClick = {
-                        confirmDelete = false
-                        scope.launch { VaultOps.trash(vault, ids); finish("${ids.size} arquivo(s) na lixeira do cofre") }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Mover para a lixeira") }
-                    OutlinedButton(onClick = {
-                        confirmDelete = false
-                        scope.launch { VaultOps.deleteForever(vault, ids); finish("${ids.size} arquivo(s) apagados · ${Fmt.bytes(safe.sumOf { it.size })} liberados") }
-                    }, modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, BookColors.Danger)) {
-                        Text("Apagar de vez", color = BookColors.Danger)
+        com.pereiranord.book.ui.vault.DeleteItemsDialog(
+            items = safe,
+            title = { "Excluir $it arquivo(s) do cofre?" },
+            explain = "Na lixeira dá para recuperar depois (o espaço é liberado quando ela esvaziar). Apagar de vez libera o espaço agora e não pode ser desfeito.",
+            choices = listOf(
+                com.pereiranord.book.ui.vault.DeleteChoice({ "Mover $it para a lixeira" }, danger = false) { chosen, kept ->
+                    scope.launch {
+                        VaultOps.trash(vault, chosen)
+                        finish(chosen, com.pereiranord.book.ui.vault.deletedMessage(chosen.size, kept, "arquivo(s) na lixeira do cofre"))
                     }
-                    TextButton(onClick = { confirmDelete = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
-                }
-            },
-            confirmButton = {},
+                },
+                com.pereiranord.book.ui.vault.DeleteChoice({ "Apagar $it de vez" }, danger = true) { chosen, kept ->
+                    val freed = safe.filter { it.id in chosen }.sumOf { it.size }
+                    scope.launch {
+                        VaultOps.deleteForever(vault, chosen)
+                        finish(chosen, com.pereiranord.book.ui.vault.deletedMessage(chosen.size, kept, "arquivo(s) apagados") + " · ${Fmt.bytes(freed)} liberados")
+                    }
+                },
+            ),
+            onDismiss = { confirmDelete = false },
         )
     }
 }

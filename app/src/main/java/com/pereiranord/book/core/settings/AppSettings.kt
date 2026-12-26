@@ -19,6 +19,8 @@ data class SettingsState(
     val gridColumns: Int = 3,
     val listView: Boolean = false,
     val sort: SortOrder = SortOrder.DATE_DESC,
+    /** Voltar de onde parou se o cofre (que trancou sozinho) for aberto em até N minutos. 0 = desligado. */
+    val resumeMinutes: Int = 5,
 )
 
 /** Preferências do app (não contêm dados do cofre). */
@@ -37,6 +39,7 @@ class AppSettings(context: Context) {
         gridColumns = prefs.getInt("gridColumns", 3),
         listView = prefs.getBoolean("listView", false),
         sort = runCatching { SortOrder.valueOf(prefs.getString("sort", null) ?: "") }.getOrDefault(SortOrder.DATE_DESC),
+        resumeMinutes = prefs.getInt("resumeMinutes", 5),
     )
 
     fun update(block: (SettingsState) -> SettingsState) {
@@ -50,6 +53,7 @@ class AppSettings(context: Context) {
             .putInt("gridColumns", n.gridColumns)
             .putBoolean("listView", n.listView)
             .putString("sort", n.sort.name)
+            .putInt("resumeMinutes", n.resumeMinutes)
             .apply()
         _state.value = n
     }
@@ -89,6 +93,8 @@ class AppSettings(context: Context) {
         val AUTOLOCK_OPTIONS = listOf(0, 30, 60, 300)
         val SELF_DESTRUCT_OPTIONS = listOf(5, 10, 15, 20, 30)
         val TRASH_OPTIONS = listOf(7, 15, 30, 0)
+        val RESUME_OPTIONS = listOf(0, 1, 5, 15)
+        fun resumeLabel(m: Int) = when (m) { 0 -> "Desligado"; 1 -> "Até 1 minuto depois de trancar"; else -> "Até $m minutos depois de trancar" }
         val INTRUDER_OPTIONS = listOf(1, 2, 3, 5)
         val INTRUDER_KEEP_OPTIONS = listOf(1, 5, 7, 15, 30, 0)
         fun keepLabel(d: Int) = if (d == 0) "Nunca apagar sozinhas" else if (d == 1) "1 dia" else "$d dias"

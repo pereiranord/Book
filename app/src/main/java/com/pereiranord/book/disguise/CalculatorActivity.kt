@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pereiranord.book.MainActivity
 import com.pereiranord.book.core.disguise.Disguise
+import com.pereiranord.book.ui.components.hiddenFromA11y
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -48,7 +49,18 @@ class CalculatorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
-        setContent { Calculator(onSecret = ::openBook) }
+        // A tela da calculadora mostra o código secreto sendo digitado: some da acessibilidade se houver espião.
+        setContent {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.hiddenFromA11y(com.pereiranord.book.ui.components.a11ySpiesPresent()),
+            ) { Calculator(onSecret = ::openBook) }
+        }
+        com.pereiranord.book.Privacy.hideFromAccessibilitySpies(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.pereiranord.book.core.security.A11yGuard.apply(this)
     }
 
     private fun openBook() {

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -195,6 +196,7 @@ fun SettingsScreen(nav: NavHostController) {
             SettingRow(Icons.Outlined.LockClock, "Exigir senha a cada", AppSettings.sessionLabel(s.sessionMinutes) + " · depois disso volta para a tela de bloqueio",
                 onClick = { dialog = "session" })
             SettingRow(Icons.Outlined.Timer, "Trancar ao sair do app", AppSettings.autoLockLabel(s.autoLockSeconds), onClick = { dialog = "autolock" })
+            SettingRow(Icons.Outlined.History, "Voltar de onde parou", AppSettings.resumeLabel(s.resumeMinutes) + " · volta ao vídeo, foto ou música", onClick = { dialog = "resume" })
             SettingRow(
                 Icons.Outlined.LocalFireDepartment, "Autodestruição",
                 if (s.selfDestructEnabled) "Ativa: apaga tudo após ${s.selfDestructThreshold} tentativas erradas" else "Desativada",
@@ -227,6 +229,11 @@ fun SettingsScreen(nav: NavHostController) {
         "autolock" -> ChoiceDialog(
             "Trancar ao sair do app", AppSettings.AUTOLOCK_OPTIONS, s.autoLockSeconds, AppSettings::autoLockLabel,
             onPick = { v -> app.settings.update { it.copy(autoLockSeconds = v) } }, onDismiss = { dialog = null },
+        )
+        "resume" -> ChoiceDialog(
+            "Voltar de onde parou", AppSettings.RESUME_OPTIONS, s.resumeMinutes, AppSettings::resumeLabel,
+            onPick = { v -> app.settings.update { it.copy(resumeMinutes = v) } }, onDismiss = { dialog = null },
+            note = "Se o Book trancar sozinho (saiu do app, a tela apagou ou acabou o tempo da senha) e você abrir de novo dentro desse prazo, ele volta para a mesma tela, no mesmo vídeo, foto ou música, no ponto em que parou. Fica só na memória do aparelho; o cofre falso nunca vê. Trancar pelo cadeado sempre começa do início.",
         )
         "trash" -> ChoiceDialog(
             "Esvaziar lixeira após", AppSettings.TRASH_OPTIONS, s.trashDays, AppSettings::trashLabel,

@@ -52,6 +52,7 @@ import com.pereiranord.book.core.vault.VaultRegistry
 import com.pereiranord.book.ui.lock.BookLogo
 import com.pereiranord.book.ui.lock.UnlockPanel
 import com.pereiranord.book.ui.theme.BookColors
+import com.pereiranord.book.ui.components.hiddenFromA11y
 import com.pereiranord.book.ui.theme.BookTheme
 import com.pereiranord.book.ui.vault.ImportJobCard
 import com.pereiranord.book.ui.vault.ImportModeDialog
@@ -90,10 +91,20 @@ class ShareActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        if (!com.pereiranord.book.BuildConfig.SCREENSHOTS_FOR_TESTS) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         if (vm.uris.isEmpty()) vm.uris = extractUris(intent)
-        setContent { BookTheme { Surface(color = BookColors.Background) { ShareRoot(vm, ::finish) } } }
+        setContent {
+            BookTheme {
+                Surface(color = BookColors.Background, modifier = Modifier.hiddenFromA11y(com.pereiranord.book.ui.components.a11ySpiesPresent())) { ShareRoot(vm, ::finish) }
+            }
+        }
+        com.pereiranord.book.Privacy.hideFromAccessibilitySpies(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.pereiranord.book.core.security.A11yGuard.apply(this)
     }
 
     override fun onStop() {

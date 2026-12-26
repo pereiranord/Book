@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.navigation.NavBackStackEntry
+import androidx.lifecycle.Lifecycle
+import com.pereiranord.book.core.security.BootInfo
+import com.pereiranord.book.core.session.Resume
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -119,6 +125,8 @@ fun VaultHost(vault: Vault) {
         )
     }
 
+    ResumeWhereLeft(vault, nav)
+
     CompositionLocalProvider(LocalVault provides vault, LocalVaultActions provides actions) {
         Box(Modifier.fillMaxSize()) {
             VaultNav(nav)
@@ -172,6 +180,55 @@ fun VaultHost(vault: Vault) {
             )
         }
     }
+}
+
+/**
+ * "Voltar de onde parou" (ver [Resume]): na hora em que o cofre tranca sozinho, anota as telas
+ * abertas; ao abrir o MESMO cofre dentro do prazo, reabre essas telas na mesma ordem.
+ */
+@Composable
+private fun ResumeWhereLeft(vault: Vault, nav: NavHostController) {
+    val app = BookApp.instance
+    // Pilha de telas abertas, montada a partir da tela atual: tela nova entra no fim; voltar
+    // para uma tela que já está na lista tira as que estavam por cima dela.
+    val stack = remember { ArrayList<NavBackStackEntry>() }
+    LaunchedEffect(nav) {
+        nav.currentBackStackEntryFlow.collect { e ->
+            val i = stack.indexOfFirst { it.id == e.id }
+            if (i >= 0) while (stack.size > i + 1) stack.removeAt(stack.lastIndex) else stack += e
+        }
+    }
+    DisposableEffect(vault.id) {
+        val listener: () -> Unit = {
+            val window = app.settings.value.resumeMinutes * 60_000L
+            val routes = stack.filter { it.lifecycle.currentState != Lifecycle.State.DESTROYED }.mapNotNull(::concreteRoute)
+            Resume.capture(vault.id, routes, Session.lockReason.value, window, BootInfo.elapsed())
+            if (Resume.hasPending()) {
+                app.appScope.launch { delay(window + 1_000); Resume.expire(BootInfo.elapsed()) }
+            }
+        }
+        Session.addLockListener(listener)
+        onDispose { Session.removeLockListener(listener) }
+    }
+    LaunchedEffect(vault.id) {
+        val routes = Resume.onOpen(vault.id, BootInfo.elapsed()) ?: return@LaunchedEffect
+        if (routes.firstOrNull() != Routes.HOME) return@LaunchedEffect
+        for (r in routes.drop(1)) {
+            try { nav.navigate(r) } catch (_: IllegalArgumentException) { break }
+        }
+    }
+}
+
+/** "viewer/{filter}/{id}" + argumentos -> "viewer/kind-VIDEO/ab12". */
+private fun concreteRoute(e: NavBackStackEntry): String? {
+    val pattern = e.destination.route ?: return null
+    val args = e.arguments
+    var ok = true
+    val out = Regex("\\{([^}]+)\\}").replace(pattern) { m ->
+        val v = args?.getString(m.groupValues[1])
+        if (v == null) { ok = false; "" } else Uri.encode(v)
+    }
+    return out.takeIf { ok }
 }
 
 /**

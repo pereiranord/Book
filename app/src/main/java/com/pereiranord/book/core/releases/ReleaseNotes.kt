@@ -18,6 +18,25 @@ data class Release(
 object ReleaseNotes {
     val all: List<Release> = listOf(
         Release(
+            "0.7.0", 11, "26/12/2026", "Seleção como no Google Fotos e voltar de onde parou",
+            added = listOf(
+                "Seleção como no Google Fotos: segure uma foto ou vídeo e, sem soltar, arraste o dedo para marcar vários de uma vez. Perto da borda a tela rola sozinha.",
+                "Começar o arraste num item já marcado desmarca o intervalo; voltar o dedo devolve os itens ao que eram antes.",
+                "No modo seleção, o círculo ao lado da data marca ou desmarca o dia inteiro. \"Selecionar tudo\" vira \"Desmarcar tudo\" quando tudo já está marcado.",
+                "O item marcado encolhe e ganha cantos arredondados; o topo mostra quantos itens e quantos MB/GB estão marcados.",
+                "Ao excluir uma seleção com favoritos, o Book pergunta \"Excluir favoritos?\" com uma caixinha. Sem marcar, só os itens que não são favoritos são excluídos. Vale para lixeira, apagar para sempre, esvaziar lixeira, visualizador e analisador de repetidos.",
+                "Voltar de onde parou: se o Book trancar sozinho (saiu do app, a tela apagou ou acabou o tempo da senha) e você abrir de novo em até 5 minutos, ele volta para a mesma tela, no mesmo vídeo, foto ou música, no ponto exato, tocando ou pausado como estava. O prazo pode ser 1, 5 ou 15 minutos ou desligado (Configurações > Segurança).",
+                "Proteção contra apps espiões de acessibilidade: se um app desconhecido tiver a permissão de Acessibilidade (que deixa ler a tela de outros apps), o Book fica invisível para ele e mostra um aviso com o botão Desativar. Leitores de tela do sistema, como o TalkBack, continuam funcionando.",
+                "Android 14 ou mais novo: o Book também se esconde sozinho de qualquer app de acessibilidade que não seja leitor de tela de verdade.",
+            ),
+            fixed = listOf(
+                "Arrastar para selecionar podia desmarcar itens que já estavam marcados antes do arraste.",
+                "Com vários itens marcados, o título do topo (\"16 selecionados\") quebrava em 3 linhas. Agora mostra o número e o tamanho.",
+                "Segurança: um gravador de tela com \"som interno\" conseguia gravar o ÁUDIO dos vídeos e músicas do cofre (a imagem já saía preta). Agora o som também fica bloqueado.",
+                "Segurança: no Android 13 ou mais antigo, um app com permissão de Acessibilidade conseguia ler os nomes dos arquivos e os textos do Book (imagens não). Agora o Book se esconde dele e avisa.",
+            ),
+        ),
+        Release(
             "0.6.2", 10, "01/12/2026", "Analisador do celular igual ao do cofre",
             added = listOf(
                 "A análise do armazenamento do celular agora também acha fotos e vídeos parecidos e arquivos de mesmo nome, além dos idênticos.",

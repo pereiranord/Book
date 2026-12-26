@@ -68,6 +68,7 @@ import coil.compose.AsyncImage
 import com.pereiranord.book.BookApp
 import com.pereiranord.book.core.media.VaultDataSource
 import com.pereiranord.book.core.media.VaultImage
+import com.pereiranord.book.core.session.Resume
 import com.pereiranord.book.core.vault.Vault
 import com.pereiranord.book.core.vault.VaultItem
 import com.pereiranord.book.core.vault.VaultOps
@@ -80,15 +81,28 @@ import kotlinx.coroutines.launch
 
 /** Player que lê do cofre. Busca por bitrate constante permite avançar em gravações .aac (ADTS). */
 @androidx.annotation.OptIn(UnstableApi::class)
-fun vaultPlayer(context: Context, vault: Vault, item: VaultItem): ExoPlayer {
+fun vaultPlayer(context: Context, vault: Vault, item: VaultItem, startAtMs: Long? = null): ExoPlayer {
     val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true).setConstantBitrateSeekingAlwaysEnabled(true)
     return ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(VaultDataSource.Factory(vault), extractors))
+        // Nenhum outro app (gravador de tela com "som interno") pode gravar o áudio do cofre.
+        .setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                .setAllowedCapturePolicy(androidx.media3.common.C.ALLOW_CAPTURE_BY_NONE)
+                .build(),
+            /* handleAudioFocus = */ false,
+        )
         .build()
         .apply {
             setMediaItem(MediaItem.fromUri(VaultDataSource.uriFor(item.id)))
-            val resume = item.lastPositionMs
-            if (resume > 3_000 && (item.durationMs == 0L || resume < item.durationMs - 3_000)) seekTo(resume)
+            if (startAtMs != null) {
+                seekTo(startAtMs)
+            } else {
+                val resume = item.lastPositionMs
+                if (resume > 3_000 && (item.durationMs == 0L || resume < item.durationMs - 3_000)) seekTo(resume)
+            }
             prepare()
         }
 }
@@ -139,12 +153,19 @@ private fun AudioControls(
     vault: Vault, item: VaultItem, hasPrev: Boolean, hasNext: Boolean, onPrev: () -> Unit, onNext: () -> Unit,
     context: Context, app: BookApp, lifecycle: Lifecycle,
 ) {
-    val player = remember(item.id) { vaultPlayer(context, vault, item).apply { playWhenReady = true } }
-    var playing by remember { mutableStateOf(true) }
-    var position by remember { mutableLongStateOf(0L) }
+    // Voltando de um bloqueio: mesmo ponto, mesma velocidade, tocando ou pausado como estava.
+    val resumed = remember(item.id) { Resume.takeMedia(item.id) }
+    val player = remember(item.id) {
+        vaultPlayer(context, vault, item, resumed?.positionMs).apply {
+            playWhenReady = resumed?.playing ?: true
+            resumed?.let { playbackParameters = PlaybackParameters(it.speed) }
+        }
+    }
+    var playing by remember { mutableStateOf(resumed?.playing ?: true) }
+    var position by remember { mutableLongStateOf(resumed?.positionMs ?: 0L) }
     var duration by remember { mutableLongStateOf(item.durationMs) }
     var dragging by remember { mutableStateOf<Float?>(null) }
-    var speed by remember { mutableFloatStateOf(1f) }
+    var speed by remember { mutableFloatStateOf(resumed?.speed ?: 1f) }
     var speedMenu by remember { mutableStateOf(false) }
     var repeatOne by remember { mutableStateOf(false) }
     val next by rememberUpdatedState(onNext)
@@ -155,6 +176,10 @@ private fun AudioControls(
         app.appScope.launch(Dispatchers.IO) { runCatching { VaultOps.savePosition(vault, item.id, toSave) } }
     }
 
+    fun track() = Resume.trackMedia(
+        Resume.Media(item.id, player.currentPosition, player.playWhenReady && player.playbackState != Player.STATE_ENDED, player.playbackParameters.speed),
+    )
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -164,11 +189,12 @@ private fun AudioControls(
             }
         }
         player.addListener(listener)
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) { player.pause(); savePosition() } }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) { player.pause(); savePosition(); track() } }
         lifecycle.addObserver(obs)
         onDispose {
             lifecycle.removeObserver(obs)
             player.removeListener(listener)
+            track()
             savePosition()
             player.release()
         }
@@ -179,7 +205,9 @@ private fun AudioControls(
             position = player.currentPosition
             if (player.duration > 0) duration = player.duration
             delay(200)
-            if (++ticks % 25 == 0 && player.isPlaying) savePosition()
+            ticks++
+            if (ticks % 5 == 0) track()
+            if (ticks % 25 == 0 && player.isPlaying) savePosition()
         }
     }
 

@@ -21,8 +21,8 @@ android {
         applicationId = "com.pereiranord.book"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.6.2"
+        versionCode = 11
+        versionName = "0.7.0"
 
         buildConfigField("String", "UPDATE_REPO", "\"pereiranord/Book\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -48,10 +48,15 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            // A versão publicada SEMPRE bloqueia print e gravação de tela.
+            buildConfigField("boolean", "SCREENSHOTS_FOR_TESTS", "false")
         }
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // Só para o teste de fumaça (gradle -Pbook.testScreenshots=true): permite tirar prints da
+            // versão de teste. Desligado por padrão, e nunca existe na versão publicada.
+            buildConfigField("boolean", "SCREENSHOTS_FOR_TESTS", (findProperty("book.testScreenshots") == "true").toString())
         }
     }
 

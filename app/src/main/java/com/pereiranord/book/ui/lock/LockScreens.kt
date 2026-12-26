@@ -159,7 +159,10 @@ fun UnlockPanel(
         Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(40.dp))
+        // Aviso antes do PIN: um app com permissão de acessibilidade desconhecido está ligado.
+        val warned = com.pereiranord.book.ui.components.a11ySpiesPresent()
+        com.pereiranord.book.ui.components.A11yWarning(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+        Spacer(Modifier.height(if (warned) 8.dp else 40.dp))
         BookLogo()
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.headlineMedium)

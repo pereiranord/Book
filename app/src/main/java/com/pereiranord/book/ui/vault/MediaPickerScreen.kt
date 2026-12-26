@@ -170,7 +170,7 @@ fun MediaPickerScreen(nav: NavHostController) {
                         listView = false,
                         contentPadding = PaddingValues(bottom = 24.dp),
                         cell = { e, sel, _ ->
-                            Box(Modifier.fillMaxSize().selectedFrame(sel)) {
+                            SelectableCell(sel, true) {
                                 AsyncImage(
                                     model = DeviceThumb(e.uri, e.id, e.isVideo),
                                     contentDescription = e.name,
@@ -184,7 +184,6 @@ fun MediaPickerScreen(nav: NavHostController) {
                                             .then(Modifier.padding(horizontal = 2.dp)),
                                     )
                                 }
-                                SelectionBadge(sel, true, Modifier.align(Alignment.TopEnd))
                             }
                         },
                         row = { _, _, _ -> },

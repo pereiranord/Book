@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import com.pereiranord.book.core.session.LockReason
 import com.pereiranord.book.core.session.Session
+import com.pereiranord.book.ui.components.a11ySpiesPresent
+import com.pereiranord.book.ui.components.hiddenFromA11y
 import com.pereiranord.book.ui.lock.LockGate
 import com.pereiranord.book.ui.onboarding.OnboardingFlow
 import com.pereiranord.book.ui.theme.BookColors
@@ -30,7 +32,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Bloqueia print/gravação de tela e deixa o app em branco na tela de apps recentes.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        if (!com.pereiranord.book.BuildConfig.SCREENSHOTS_FOR_TESTS) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         // Com disfarce ativo, a tela de recentes mostra o nome do disfarce, não "Book".
         val disguise = com.pereiranord.book.core.disguise.Disguise.current(this)
         if (disguise != com.pereiranord.book.core.disguise.DisguiseOption.DEFAULT) {
@@ -39,6 +41,13 @@ class MainActivity : FragmentActivity() {
         }
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent { BookTheme { BookRoot() } }
+        Privacy.hideFromAccessibilitySpies(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A permissão de acessibilidade pode ter sido ligada/desligada lá fora: confere toda vez.
+        com.pereiranord.book.core.security.A11yGuard.apply(this)
     }
 }
 
@@ -56,7 +65,7 @@ fun BookRoot() {
 
     LaunchedEffect(reason) { if (reason == LockReason.WIPED) setUp = false }
 
-    Surface(color = BookColors.Background, modifier = Modifier.fillMaxSize()) {
+    Surface(color = BookColors.Background, modifier = Modifier.fillMaxSize().hiddenFromA11y(a11ySpiesPresent())) {
         val s = session
         when {
             !setUp -> OnboardingFlow(onFinished = {
@@ -66,6 +75,25 @@ fun BookRoot() {
             })
             s is Session.State.Unlocked -> key(s.token) { VaultHost(s.vault) }
             else -> LockGate(onWiped = { setUp = false })
+        }
+    }
+}
+
+/** Proteções de tela contra outros apps. */
+object Privacy {
+    /**
+     * Android 14+: apps com permissão de "acessibilidade" que NÃO são ferramentas de acessibilidade
+     * de verdade (leitores de tela como o TalkBack são) deixam de ver ou tocar no conteúdo do Book:
+     * nomes de arquivos, textos, botões. Junto com o bloqueio de print (FLAG_SECURE), isso impede
+     * que um app malicioso leia a tela do cofre.
+     */
+    fun hideFromAccessibilitySpies(activity: android.app.Activity) {
+        if (android.os.Build.VERSION.SDK_INT < 34 || BuildConfig.SCREENSHOTS_FOR_TESTS) return
+        val sensitive = android.view.View.ACCESSIBILITY_DATA_SENSITIVE_YES
+        activity.window.decorView.setAccessibilityDataSensitive(sensitive)
+        activity.findViewById<android.view.ViewGroup>(android.R.id.content)?.let { content ->
+            content.setAccessibilityDataSensitive(sensitive)
+            for (i in 0 until content.childCount) content.getChildAt(i).setAccessibilityDataSensitive(sensitive)
         }
     }
 }

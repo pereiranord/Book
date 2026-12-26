@@ -3,7 +3,7 @@
 Cofre de arquivos 100% offline para Android (8+). Fotos, vídeos, documentos e áudios ficam
 criptografados dentro do app, protegidos por PIN, padrão, senha ou biometria.
 
-**Versão atual: 0.6.2, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
+**Versão atual: 0.7.0, com as etapas 1 a 5 do plano: galeria, câmera, gravador, documentos, ZIP, notas, senhas, navegador privado, APKs, cofre de aplicativos (ambiente privado), cofre falso, foto do intruso, disfarce do ícone, backup criptografado e gerenciador de arquivos com duplicados.**
 
 ## O que já funciona
 
@@ -148,6 +148,27 @@ criptografado, então as próximas análises são rápidas.
 Opcional: o mesmo analisador também pode varrer o armazenamento do celular (precisa de "Acesso a
 todos os arquivos").
 
+### 0.7.0 – Seleção como no Google Fotos, voltar de onde parou e teste de segurança
+- **Seleção arrastando**: segure uma foto ou vídeo e, sem soltar, arraste para marcar vários; perto da borda a tela rola sozinha. Começar num item já marcado desmarca. O círculo ao lado da data marca o dia inteiro; "Selecionar tudo" vira "Desmarcar tudo".
+- **"Excluir favoritos?"**: ao excluir uma seleção com favoritos, aparece uma caixinha (desmarcada). Sem marcar, só os itens que não são favoritos são excluídos. Vale para lixeira, apagar para sempre, esvaziar lixeira, visualizador e analisador de repetidos.
+- **Voltar de onde parou**: se o Book trancar sozinho (saiu do app, tela apagou, acabou o tempo) e for aberto de novo em até 5 minutos (1, 5, 15 ou desligado), volta para a mesma tela, no mesmo vídeo, foto ou música, no ponto exato e na mesma velocidade. Só guarda na memória o número do item e a posição; depois do prazo, ou se o Android fechar o app, abre na tela inicial.
+- **Proteção contra apps de acessibilidade**: um app desconhecido com a permissão de Acessibilidade consegue ler os textos de outros apps. Quando existe um, o Book fica invisível para ele (tela principal, diálogos, menus e painéis) e mostra um aviso com o botão "Desativar". Leitores de tela do sistema (TalkBack) continuam funcionando. No Android 14+ o Book já se esconde de quem não é leitor de tela de verdade.
+- **Áudio protegido**: gravadores de tela com "som interno" não conseguem gravar o som dos vídeos e músicas do cofre.
+
+#### Teste de fumaça de segurança (0.7.0, versão final assinada, Android 11 com root)
+| Teste | Resultado |
+|---|---|
+| Print/gravação da tela com o Book aberto | Recusado pelo sistema (`FB is protected: PERMISSION_DENIED`) |
+| Miniatura na tela de "Recentes" | Cinza, sem conteúdo |
+| App espião sem permissões especiais: 39 tentativas (pastas do Book, Android/data, MediaStore, varredura de todo o armazenamento por SHA-256, componentes, provedores, serviços, broadcasts falsos) | 39 bloqueadas, 0 arquivos encontrados |
+| App espião tentando abrir o Book direto | Cai na tela "Cofre trancado" |
+| App espião com Acessibilidade, antes da correção | Lia nomes de arquivos; os prints dele saíam pretos; não via quais números do PIN foram tocados |
+| App espião com Acessibilidade, depois da correção | Não lê nenhum texto (tela de bloqueio, início, galeria, foto aberta e diálogos) |
+| Dados do Book copiados com root (25 arquivos) | Conteúdo e miniaturas com entropia 7,99 de 8 (aleatório); nenhum JPEG/MP4, nome de arquivo, PIN, código de recuperação ou pedaço dos originais |
+| Arquivos temporários durante o vídeo | Nenhum: o vídeo é lido e descriptografado direto do arquivo criptografado |
+| Registro do sistema (logcat) | Sem nomes de arquivos, PIN ou código |
+| Backup do Android | Desligado (`allowBackup=false`) |
+
 ### 0.6.2 – Analisador do celular igual ao do cofre
 - A análise do armazenamento do celular usa os mesmos 3 métodos do cofre: **idênticos**, **parecidos** (mesma impressão visual, calculada da mesma miniatura de 480 px) e **mesmo nome**.
 - Mostra quantos arquivos e GB foram analisados. O "usado" do armazenamento também inclui sistema, apps e dados de apps, que não são arquivos, então é normal ser bem maior.
@@ -201,9 +222,14 @@ Em Configurações → **Procurar atualização**. Veja a seção de releases ab
 | Foto do intruso | ECIES P-256 + AES-GCM (Tink): gravada com a chave pública; a privada fica no cofre verdadeiro |
 | Disfarce | Código da calculadora guardado como hash com sal (20 mil rodadas de SHA-256) |
 | Backup | Argon2id (senha do backup) + AES-256-GCM em blocos de 256 KB, cabeçalho autenticado |
+| Tela | `FLAG_SECURE` (sem prints, gravação nem miniatura nos Recentes) e teclado sem aprendizado |
+| Acessibilidade | Android 14+: `accessibilityDataSensitive`; com app desconhecido de Acessibilidade ligado, todas as janelas do Book ficam vazias para ele e aparece um aviso |
+| Áudio | `allowAudioPlaybackCapture=false` e `ALLOW_CAPTURE_BY_NONE` no player |
+| Voltar de onde parou | Só na memória (número do item, posição, velocidade); nunca gravado; vale só para o mesmo cofre e dentro do prazo |
 
 **Limitações** (também explicadas dentro do app):
 - celular com root ou malware pode capturar a tela ou o que é digitado;
+- um app de acessibilidade que o Android considera leitor de tela (vem com o sistema, ou no Android 14+ se declara "ferramenta de acessibilidade") ainda consegue ler os textos: confira a lista em Configurações → Acessibilidade;
 - com o cofre aberto, os dados estão em RAM;
 - arquivos exportados saem da proteção;
 - ao "mover", o original apagado pode ser recuperável por perícia;

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Marcas usadas pelo A11yGuard nas janelas do Book. -->
+    <item name="a11y_hooked" type="id" />
+    <item name="a11y_shielded" type="id" />
+</resources>

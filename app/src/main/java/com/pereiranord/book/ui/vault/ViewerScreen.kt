@@ -1,5 +1,6 @@
 package com.pereiranord.book.ui.vault
 
+import com.pereiranord.book.ui.components.hiddenFromA11y
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,7 @@ import coil.compose.AsyncImage
 import com.pereiranord.book.BookApp
 import com.pereiranord.book.core.media.VaultDataSource
 import com.pereiranord.book.core.media.VaultImage
+import com.pereiranord.book.core.session.Resume
 import com.pereiranord.book.core.vault.ItemKind
 import com.pereiranord.book.core.vault.Vault
 import com.pereiranord.book.core.vault.VaultItem
@@ -90,7 +92,18 @@ fun ViewerScreen(nav: NavHostController, filter: String, startId: String) {
     var chrome by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf<VaultItem?>(null) }
     var export by remember { mutableStateOf<VaultItem?>(null) }
+    var askFavorite by remember { mutableStateOf<VaultItem?>(null) }
+    fun trash(id: String) {
+        scope.launch {
+            VaultOps.trash(vault, setOf(id))
+            val r = snackbar.showSnackbar("Movido para a lixeira", actionLabel = "Desfazer")
+            if (r == SnackbarResult.ActionPerformed) VaultOps.restore(vault, setOf(id))
+        }
+    }
     val current = items.getOrNull(pager.currentPage.coerceAtMost(items.lastIndex))
+    // "Voltar de onde parou": qual item está na tela agora.
+    LaunchedEffect(current?.id) { Resume.trackViewer(current?.id) }
+    DisposableEffect(Unit) { onDispose { Resume.trackViewer(null) } }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(state = pager, key = { items[it].id }, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
@@ -132,14 +145,9 @@ fun ViewerScreen(nav: NavHostController, filter: String, startId: String) {
                 }
                 IconButton(onClick = { info = current }) { Icon(Icons.Outlined.Info, "Detalhes", tint = Color.White) }
                 IconButton(onClick = { export = current }) { Icon(Icons.Outlined.SaveAlt, "Exportar", tint = Color.White) }
-                IconButton(onClick = {
-                    val id = current.id
-                    scope.launch {
-                        VaultOps.trash(vault, setOf(id))
-                        val r = snackbar.showSnackbar("Movido para a lixeira", actionLabel = "Desfazer")
-                        if (r == SnackbarResult.ActionPerformed) VaultOps.restore(vault, setOf(id))
-                    }
-                }) { Icon(Icons.Outlined.Delete, "Lixeira", tint = Color.White) }
+                IconButton(onClick = { if (current.favorite) askFavorite = current else trash(current.id) }) {
+                    Icon(Icons.Outlined.Delete, "Lixeira", tint = Color.White)
+                }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
@@ -147,12 +155,19 @@ fun ViewerScreen(nav: NavHostController, filter: String, startId: String) {
 
     info?.let { item ->
         ModalBottomSheet(onDismissRequest = { info = null }) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).hiddenFromA11y(com.pereiranord.book.ui.components.a11ySpiesPresent())) {
                 Text(item.name, style = MaterialTheme.typography.titleMedium)
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
                 DetailsTable(item)
             }
         }
+    }
+    askFavorite?.let { item ->
+        DeleteItemsDialog(
+            items = listOf(item), title = { "Mover para a lixeira?" }, explain = "Na lixeira dá para restaurar depois.",
+            choices = listOf(DeleteChoice({ "Mover para a lixeira" }, danger = false) { _, _ -> trash(item.id) }),
+            onDismiss = { askFavorite = null },
+        )
     }
     export?.let { item ->
         ExportDialog(vault, listOf(item), onDismiss = { export = null }) { msg ->
@@ -177,7 +192,11 @@ private fun MediaPage(vault: Vault, item: VaultItem, active: Boolean, onControls
         return
     }
 
-    val player = remember(item.id) { vaultPlayer(context, vault, item).apply { playWhenReady = true } }
+    // Voltando de um bloqueio: mesmo ponto, tocando ou pausado como estava.
+    val player = remember(item.id) {
+        val resumed = Resume.takeMedia(item.id)
+        vaultPlayer(context, vault, item, resumed?.positionMs).apply { playWhenReady = resumed?.playing ?: true }
+    }
 
     fun savePosition() {
         val pos = player.currentPosition
@@ -186,18 +205,25 @@ private fun MediaPage(vault: Vault, item: VaultItem, active: Boolean, onControls
         app.appScope.launch(Dispatchers.IO) { runCatching { VaultOps.savePosition(vault, item.id, toSave) } }
     }
 
+    fun track() = Resume.trackMedia(
+        Resume.Media(item.id, player.currentPosition, player.playWhenReady && player.playbackState != Player.STATE_ENDED),
+    )
+
     LaunchedEffect(player) {
+        var ticks = 0
         while (isActive) {
-            delay(5_000)
-            if (player.isPlaying) savePosition()
+            delay(1_000)
+            track()
+            if (++ticks % 5 == 0 && player.isPlaying) savePosition()
         }
     }
 
     DisposableEffect(player) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) { player.pause(); savePosition() } }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) { player.pause(); savePosition(); track() } }
         lifecycle.addObserver(obs)
         onDispose {
             lifecycle.removeObserver(obs)
+            track()
             savePosition()
             player.release()
         }
